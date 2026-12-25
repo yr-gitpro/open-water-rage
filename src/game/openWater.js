@@ -1406,7 +1406,7 @@ const shore=(x,z)=>{let m=1e5;for(const o of near){const dx=x-o.x,dz=z-o.z;m=min
 let time=0,waveStr=1,windStr=.35,windG=1,windHeel=0,blown=0;
 function wave(x,z){const tw=U.uTsunami.value;if(waveStr<=.001&&tw.w<=.05)return 0;const sh=shore(x,z),s=clamp(sh/45,0,1),m=(.2+.8*s*s*(3-2*s))*waveStr;let px=x,pz=z,y=0;
  if(waveStr>.001)for(let n=0;n<4;n++){let dx=0,dz=0;y=0;for(const[a,b,k,A,om]of W){if(k>.75)continue;const f=k*(a*px+b*pz)-om*time,c=cos(f)*A*m;dx+=a*c;dz+=b*c;y+=sin(f)*A*m;}px=x-dx;pz=z-dz;}
- if(tw.w>.05){const ds=x*tw.x+z*tw.y-tw.z;y+=tw.w*(ds>0?exp(-(ds*ds)/460):exp(-(ds*ds)/2800))*clamp((sh+2)/20,0,1);}
+ if(tw.w>.05){const ds=x*tw.x+z*tw.y-tw.z;y+=tw.w*(ds>0?exp(-(ds*ds)/175):exp(-(ds*ds)/1750))*clamp((sh+2)/20,0,1);}
  return y;}
 
 const sandSurfaceY=(o,x,z)=>{
@@ -5219,14 +5219,14 @@ function step(dt){
  const at=(f,l)=>wave(S.x+fx*f+fz*l,S.z+fz*f-fx*l);
  const hb=at(2.4,0),hs=at(-2.4,0),hl=at(0,1.1),hr=at(0,-1.1),wy=(hb+hs+hl+hr)/4;
  const tw=U.uTsunami.value,tsuOn=tw.w>.5;
- const wv=clamp((wy-S.pw)/dt,tsuOn?-16:-9,tsuOn?24:9);S.pw=wy;
+ const wv=clamp((wy-S.pw)/dt,tsuOn?-18:-9,tsuOn?32:9);S.pw=wy;
  let v=S.vx*fx+S.vz*fz,lat=S.vx*fz-S.vz*fx;
  if(comboT>0){comboT-=dt;if(comboT<=0){comboT=0;combo=0;}}
  if(rampCool>0)rampCool-=dt;
  const rm=rampAt(S.x,S.z),hitRamp=rm&&S.y>=rm.ry-1.5&&S.y<=rm.ry+1.1;
  const surfY=hitRamp?max(wy,rm.ry):wy,depth=surfY-S.y,fall=-S.vy;
  const rDir=rm?sin(S.h)*sin(rm.r.ang)+cos(S.h)*cos(rm.r.ang):0;
- const slope=hitRamp&&abs(rDir)>.3?rm.slp*(rDir>0?1:-1):clamp(atan((hb-hs)/4.8),-.48,.48);
+ const slope=hitRamp&&abs(rDir)>.3?rm.slp*(rDir>0?1:-1):clamp(atan((hb-hs)/4.8),tsuOn?-.78:-.48,tsuOn?.78:.48);
  /* 4-corner hull hydrostatics: real bow / stern / chine submersion */
  const yBow=S.y+sin(S.p)*2.4,yStern=S.y-sin(S.p)*2.4,yPort=S.y+sin(S.r)*1.1,yStbd=S.y-sin(S.r)*1.1;
  const dBow=hitRamp?0:max(0,hb-yBow),dStern=hitRamp?0:max(0,hs-yStern),dPort=hitRamp?0:max(0,hl-yPort),dStbd=hitRamp?0:max(0,hr-yStbd);
@@ -5243,13 +5243,13 @@ function step(dt){
   if(rm.u>.84&&rv>9&&rampCool<=0){S.vy=min(13.5,max(S.vy,rv*sin(rm.slp)*.65+3.2));boost=min(100,boost+18);rampsJumped++;save();rampCool=.65;shake=max(shake,.22);toast('Ramp launch! +Boost');if(AC)tone(360,0,.35,.18,740);}
   else S.vy=min(13.5,max(S.vy,rv*sin(rm.slp)*.85*(rDir>0?1:-1)));
  }else if(anyWet){
-  /* progressive deep-V buoyancy + quadratic hydrodynamic entry drag (scaled so OW·01 rides tsunami walls without sinking!) */
+  /* progressive deep-V buoyancy + quadratic hydrodynamic entry drag (scaled so OW·01 climbs steep tsunami walls!) */
   const relVy=S.vy-wv;
-  S.vy+=min(imm,tsuOn?5.5:2.2)*(tsuOn?115:92)*dt;
-  if(relVy<0)S.vy+=min(-relVy*.95,min(tsuOn?2.6:1.8,imm*(tsuOn?1.6:1.45))*(-relVy*relVy)*(tsuOn?.35:.32)*dt);
-  S.vy+=(wv-S.vy)*min(1,((tsuOn?4.2:2.6)+imm*(tsuOn?5.2:4.))*dt);
-  if(v>20&&wv>1.5&&depth<.42&&S.air===0)S.vy=min(tsuOn?18:10.2,max(S.vy,wv*.94));}
- S.y=max(S.y+S.vy*dt,hitRamp?rm.ry:wy-(tsuOn?.58:2.3));
+  S.vy+=min(imm,tsuOn?6.0:2.2)*(tsuOn?130:92)*dt;
+  if(relVy<0)S.vy+=min(-relVy*.96,min(tsuOn?3.0:1.8,imm*(tsuOn?1.75:1.45))*(-relVy*relVy)*(tsuOn?.38:.32)*dt);
+  S.vy+=(wv-S.vy)*min(1,((tsuOn?5.0:2.6)+imm*(tsuOn?6.0:4.))*dt);
+  if(v>20&&wv>1.5&&depth<.42&&S.air===0)S.vy=min(tsuOn?24:10.2,max(S.vy,wv*.94));}
+ S.y=max(S.y+S.vy*dt,hitRamp?rm.ry:wy-(tsuOn?.65:2.3));
  /* secondary bow slap after a stern-first touchdown */
  if(bowArm>0){bowSlapT+=dt;if(dBow>.09&&bowSlapT>.08){const bk=clamp(abs(S.pv)*2.4+fall*.35,2.5,8.5);splashCurtain(bk,true,false,.52);splashSound(bk*.65,.45);camDipV+=min(2.4,bk*.24);shake=max(shake,min(.45,bk*.05));U.imp.value.set(S.x+fx*2.2,S.z+fz*2.2,0,clamp(bk/12,.25,.7));bowArm=0;}else if(bowSlapT>.95)bowArm=0;}
  if(flying){S.air+=dt;S.peakY=max(S.peakY,max(0,S.y-wy));if(S.air<1.8)boost=min(100,boost+8*dt);}
@@ -5293,7 +5293,7 @@ function step(dt){
   S.pv+=((tp-S.p)*pK-S.pv*pD+(dBow-dStern)*(tsuOn?8:14))*dt;
   S.rv+=((tr-S.r)*30-S.rv*6.6+(dPort-dStbd)*(tsuOn?7:12))*dt;
  }else{v*=exp(-.055*dt);S.pv+=(-th*3.0-.16)*dt;S.pv*=exp(-1.5*dt);S.rv-=S.r*4*dt;S.rv*=exp(-2*dt);S.h+=st*dt*.3;}
- S.p=clamp(S.p+S.pv*dt,-.72,.72);S.r=clamp(S.r+S.rv*dt,-.68,.68);
+ S.p=clamp(S.p+S.pv*dt,tsuOn?-.85:-.72,tsuOn?.85:.72);S.r=clamp(S.r+S.rv*dt,-.72,.72);
  if(!Number.isFinite(v))v=0;if(!Number.isFinite(lat))lat=0;
  if(!Number.isFinite(S.y))S.y=wy;if(!Number.isFinite(S.vy))S.vy=0;if(!Number.isFinite(S.p))S.p=0;if(!Number.isFinite(S.r))S.r=0;
  S.vx=v*fx+lat*fz;S.vz=v*fz-lat*fx;S.x+=S.vx*dt;S.z+=S.vz*dt;spd=v;
@@ -5635,8 +5635,8 @@ const RACE_LEVELS=[
  {name:'Calm Harbor',tag:'L1 EASY',gates:4,dMin:150,dMax:210,turn:.45,wave:.55,wind:.25,tod:0,tsu:'none',wxShift:false,haz:0,ramps:0,rings:2,prize:250,fin:100},
  {name:'Rolling Channel',tag:'L2 MED',gates:6,dMin:175,dMax:255,turn:.75,wave:1.05,wind:.52,tod:1,tsu:'none',wxShift:true,haz:3,ramps:1,rings:3,prize:500,fin:180},
  {name:'Choppy Offshore',tag:'L3 HARD',gates:8,dMin:210,dMax:300,turn:1.10,wave:1.60,wind:.82,tod:1,tsu:'mid',wxShift:true,haz:6,ramps:2,rings:3,prize:900,fin:300},
- {name:'Tempest Gauntlet',tag:'L4 PRO',gates:10,dMin:240,dMax:340,turn:1.45,wave:1.45,wind:1.00,tod:2,tsu:'multi',wxShift:true,haz:9,ramps:3,rings:4,prize:1500,fin:450},
- {name:'Tsunami Zone',tag:'L5 IMPOSS',gates:10,dMin:250,dMax:355,turn:1.30,wave:1.05,wind:1.00,tod:2,tsu:'only',wxShift:true,haz:10,ramps:3,rings:4,prize:3000,fin:800},
+ {name:'Tempest Gauntlet',tag:'L4 PRO',gates:10,dMin:240,dMax:340,turn:1.45,wave:2.05,wind:1.00,tod:2,tsu:'multi',wxShift:true,haz:9,ramps:3,rings:4,prize:1500,fin:450},
+ {name:'Tsunami Zone',tag:'L5 IMPOSS',gates:10,dMin:250,dMax:355,turn:1.30,wave:1.75,wind:1.00,tod:2,tsu:'only',wxShift:true,haz:10,ramps:3,rings:4,prize:3000,fin:800},
 ];
 const RACE_MODES={sprint:'SPRINT',circuit:'CIRCUIT',beacon:'BEACON',elim:'ELIM'};
 const MP={on:false,hold:false,host:false,code:'',gates:[],g:0,go:0,t0:0,f:0,beep:0,level:1,mode:'sprint',seq:0,totalGates:6,laps:1,lapStartT:0,bestLap:0,winnerName:'',winnerAnnounced:false,firstFinishAt:0,finCountdown:0,paid:false,results:new Map(),wins:new Map(),resOpen:false,resKey:'',ended:false,seaSaved:false,prevWave:1,prevWind:.35,prevTodMode:0,prevAutoT:0,drafting:false,wwT:0,wrongWay:false,elimT:22,elimOut:false,tsuWarned:-1,tsuActive:false,tsuWaveIdx:-1,wxStage:0,isNewPb:false,pbVal:0,hazards:[],rings:[],raceRamps:[],leaderGateT:[]};
@@ -5778,30 +5778,30 @@ function stepRaceDirector(dt){
   let activeIdx=-1,localT=0,wHeight=8.2,period=22,baseAng=(((MP.seq*1.7+MP.level*.9)%6.28));
   if(lv.tsu==='mid'){
    if(el>=10&&el<14){tsuShowAlert=true;tsuTxt='🌊 TSUNAMI IN 4S — BRACE!';if(MP.tsuWarned!==0){MP.tsuWarned=0;playTsunamiRumble();toast('🌊 TSUNAMI INCOMING!');}}
-   if(el>=14&&el<=40){activeIdx=0;localT=el-14;wHeight=8.4;}
+   if(el>=14&&el<=40){activeIdx=0;localT=el-14;wHeight=9.2;}
   }else if(lv.tsu==='multi'){
    period=22;const k=Math.floor((el-10)/period);
    if(el>=6){
     const nextStart=10+max(0,k+1)*period;
     if(nextStart-el<4.0&&nextStart-el>0){tsuShowAlert=true;tsuTxt=`🌊 TSUNAMI #${max(1,k+2)} INCOMING`;if(MP.tsuWarned!==k+1){MP.tsuWarned=k+1;playTsunamiRumble();}}
-    if(el>=10&&el-(10+k*period)<20){activeIdx=k;localT=el-(10+k*period);wHeight=9.4;}
+    if(el>=10&&el-(10+k*period)<20){activeIdx=k;localT=el-(10+k*period);wHeight=10.2;}
    }
   }else if(lv.tsu==='only'){
-   period=16;const k=Math.floor(el/period);
-   activeIdx=k;localT=el-k*period;wHeight=9.2;
-   tsuShowAlert=true;tsuTxt=`🌊 TSUNAMI WAVE #${k+1} · 9M WALL`;
+   period=14;const k=Math.floor(el/period);
+   activeIdx=k;localT=el-k*period;wHeight=11.6;
+   tsuShowAlert=true;tsuTxt=`🌊 TSUNAMI WAVE #${k+1} · 12M WALL`;
    if(MP.tsuWaveIdx!==k){MP.tsuWaveIdx=k;MP.tsuOrigin=undefined;playTsunamiRumble();}
   }
   if(activeIdx>=0){
    const ang=baseAng+activeIdx*1.15;
    const dx=sin(ang),dz=cos(ang);
    const refDot=S.x*dx+S.z*dz;
-   if(MP.tsuWaveIdx!==activeIdx&&lv.tsu!=='only'){MP.tsuWaveIdx=activeIdx;MP.tsuOrigin=refDot-240;}
-   else if(lv.tsu==='only'&&!Number.isFinite(MP.tsuOrigin))MP.tsuOrigin=refDot-180;
-   const env=sin(clamp(localT/(lv.tsu==='only'?16:22),0,1)*PI);
-   const h=wHeight*Math.pow(env,.35);
-   const speed=lv.tsu==='only'?20:18;
-   const crest=(MP.tsuOrigin!==undefined?MP.tsuOrigin:(refDot-180))+localT*speed;
+   if(MP.tsuWaveIdx!==activeIdx&&lv.tsu!=='only'){MP.tsuWaveIdx=activeIdx;MP.tsuOrigin=refDot-260;}
+   else if(lv.tsu==='only'&&!Number.isFinite(MP.tsuOrigin))MP.tsuOrigin=refDot-220;
+   const env=sin(clamp(localT/(lv.tsu==='only'?14:22),0,1)*PI);
+   const h=wHeight*Math.pow(env,.32);
+   const speed=lv.tsu==='only'?24:20;
+   const crest=(MP.tsuOrigin!==undefined?MP.tsuOrigin:(refDot-220))+localT*speed;
    U.uTsunami.value.set(dx,dz,crest,h);
    MP.tsuActive=h>1.5;
   }else{U.uTsunami.value.set(0,1,1e6,0);MP.tsuActive=false;MP.tsuOrigin=undefined;}
@@ -5810,7 +5810,7 @@ function stepRaceDirector(dt){
  if(!MP.hold&&lv.wxShift){
   const prog=clamp(MP.g/max(1,MP.totalGates),0,1);
   const gust=sin(el*.55)*.10;
-  const tgtW=clamp(lv.wave+prog*(lv.tsu==='only'?.22:.30)+gust*.35,.35,lv.tsu==='only'?1.45:2.2);
+  const tgtW=clamp(lv.wave+prog*.30+gust*.35,.35,2.25);
   const tgtN=clamp(lv.wind+prog*.22+gust,.15,1.0);
   _raceSeaOverride=true;_mpWorldSuppress=true;
   try{
