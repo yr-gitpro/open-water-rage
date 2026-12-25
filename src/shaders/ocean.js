@@ -102,7 +102,20 @@ vec3 sky(vec3 d){
 }
 `;
 
-export const WAVE = `uniform vec4 isl[6];uniform float waveStr;uniform float windStr;float cd;
+export const WAVE = `uniform vec4 isl[6];uniform float waveStr;uniform float windStr;uniform vec4 uTsunami;float cd;
+float tsuH(vec2 p,float sh){
+ if(uTsunami.w<.05)return 0.;
+ float s=dot(p,uTsunami.xy)-uTsunami.z;
+ float w=s>0.?exp(-(s*s)/160.):exp(-(s*s)/1650.);
+ return uTsunami.w*w*smoothstep(-2.,18.,sh);
+}
+vec2 tsuSlope(vec2 p,float sh){
+ if(uTsunami.w<.05)return vec2(0.);
+ float s=dot(p,uTsunami.xy)-uTsunami.z;
+ float k=s>0.?(-2.*s/160.):(-2.*s/1650.);
+ float h=tsuH(p,sh);
+ return uTsunami.xy*(h*k);
+}
 vec3 shoreInfo(vec2 p){
  float m=1e5,bestEr=96.,bestAl=0.;
  for(int i=0;i<6;i++){
@@ -134,7 +147,7 @@ float beachSurfY(float sh,float er){
 void g(vec2 D,float k,float a,float w,vec2 p,float m,inout vec3 d,inout vec3 tx,inout vec3 bz){float f=k*dot(D,p)-w*t,S=sin(f),C=cos(f),A=a*m*(1.-smoothstep(40.,90.,cd*k)),q=A*k;d+=vec3(D.x*A*C,A*S,D.y*A*C);tx+=vec3(-D.x*D.x*q*S,D.x*q*C,-D.x*D.y*q*S);bz+=vec3(-D.x*D.y*q*S,D.y*q*C,-D.y*D.y*q*S);}
 `;
 
-export const VS = `varying vec3 vP,vN;varying vec2 vB;varying float vJ,vH;
+export const VS = `varying vec3 vP,vN;varying vec2 vB;varying float vJ,vH,vTsu;
 void main(){
  vec2 p=(modelMatrix*vec4(position,1.)).xz;
  cd=distance(cameraPosition,vec3(p.x,0.,p.y));
@@ -142,6 +155,9 @@ void main(){
  float m=att(sh)*waveStr*smoothstep(-1.2,2.4,sh);
  vec3 d=vec3(0),tx=vec3(1,0,0),bz=vec3(0,0,1);
  ${G}
+ float th=tsuH(p,sh);
+ vec2 ts=tsuSlope(p,sh);
+ d.y+=th;tx.y+=ts.x;bz.y+=ts.y;
  // Glide the swash sheet smoothly over the sloped beach sand so scalloped foam tongues never clip sharply!
  float swZone=1.-smoothstep(-.5,2.2,sh);
  float bY=beachSurfY(sh,er)+.028;
@@ -149,10 +165,11 @@ void main(){
  vB=p;vP=vec3(p.x+d.x*(1.-swZone*.85),finalY,p.y+d.z*(1.-swZone*.85));
  vN=normalize(mix(normalize(cross(bz,tx)),vec3(0.,1.,0.),swZone*.78));
  vJ=tx.x*bz.z-tx.z*bz.x;vH=finalY;
+ vTsu=uTsunami.w>.05?clamp(th/max(uTsunami.w*.62,.1),0.,1.):0.;
  gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);
 }`;
 
-export const FS = `varying vec3 vP,vN;varying vec2 vB;varying float vJ,vH;
+export const FS = `varying vec3 vP,vN;varying vec2 vB;varying float vJ,vH,vTsu;
 uniform vec4 wk[32],imp;uniform mat4 boatInv;uniform sampler2D refl;uniform vec2 res;
 uniform float detail,bspeed,boostF,useRefl;uniform int wkCount,wrCount;
 uniform vec4 wr[16],wf[4];
@@ -331,7 +348,8 @@ void main(){
  float lip2=smoothstep(0.,.065,d2)*(1.-smoothstep(.16,.44,d2))*swashBand;
  float sheetBehind=smoothstep(.04,.32,d1)*(1.-smoothstep(.55,4.2,d1))*swashBand;
 
- float mk=clamp(max(max(cap,sfRoll),max(max(wc*1.3,wa*.85),max(max(hullRing*.95,sternChurn),max(max(impR*1.05,impB*1.35),max(footFoam*1.35,footR*.52))))),0.,1.),lace=0.,foam=0.;
+ float tsuCrest=smoothstep(.42,.95,vTsu)*(0.65+0.35*n);
+ float mk=clamp(max(max(max(cap,sfRoll),tsuCrest),max(max(wc*1.3,wa*.85),max(max(hullRing*.95,sternChurn),max(max(impR*1.05,impB*1.35),max(footFoam*1.35,footR*.52))))),0.,1.),lace=0.,foam=0.;
  float bub=0.;
  if(dist<240.){
   vec2 q=vP.xz+vec2(n,vn(vP.xz*.7))*1.2;

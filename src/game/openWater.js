@@ -58,7 +58,7 @@ R.shadowMap.enabled=true;R.shadowMap.type=T.PCFSoftShadowMap;
 const scene=new T.Scene(),cam=new T.PerspectiveCamera(60,1,.3,6000);scene.fog=new T.Fog(0,260,1550);
 const hemi=new T.HemisphereLight(lin('#90b8df'),lin('#223847'),.82);scene.add(hemi);
 const U={refl:{value:null},res:{value:new T.Vector2()},t:{value:0},night:{value:0},sun:{value:V3(0,1,0)},moon:{value:V3(-0.3,0.38,0.87)},moonVis:{value:1},sunC:{value:new T.Color()},zen:{value:new T.Color()},hor:{value:new T.Color()},deep:{value:lin('#04283c')},shal:{value:lin('#169e94')},
-isl:{value:Array.from({length:6},()=>new T.Vector4(1e6,1e6,1,0))},wk:{value:Array.from({length:32},()=>new T.Vector4())},boatInv:{value:new T.Matrix4()},detail:{value:5},bspeed:{value:0},boostF:{value:0},waveStr:{value:1},windStr:{value:.35},imp:{value:new T.Vector4(0,0,99,0)},wr:{value:Array.from({length:16},()=>new T.Vector4(1e6,1e6,99,0))},wf:{value:Array.from({length:4},()=>new T.Vector4(1e6,1e6,0,0))},useRefl:{value:1},wkCount:{value:0},wrCount:{value:0}};
+isl:{value:Array.from({length:6},()=>new T.Vector4(1e6,1e6,1,0))},wk:{value:Array.from({length:32},()=>new T.Vector4())},boatInv:{value:new T.Matrix4()},detail:{value:5},bspeed:{value:0},boostF:{value:0},waveStr:{value:1},windStr:{value:.35},imp:{value:new T.Vector4(0,0,99,0)},wr:{value:Array.from({length:16},()=>new T.Vector4(1e6,1e6,99,0))},wf:{value:Array.from({length:4},()=>new T.Vector4(1e6,1e6,0,0))},uTsunami:{value:new T.Vector4(0,1,1e6,0)},useRefl:{value:1},wkCount:{value:0},wrCount:{value:0}};
 
 /* Pre-baked WebP PBR texture bundle (zero startup procedural canvas baking!) */
 const ASSETS=loadPrebakedAssets();
@@ -1404,8 +1404,10 @@ const shore=(x,z)=>{let m=1e5;for(const o of near){const dx=x-o.x,dz=z-o.z;m=min
 
 /* physics-side water height, matching the vertex shader */
 let time=0,waveStr=1,windStr=.35,windG=1,windHeel=0,blown=0;
-function wave(x,z){if(waveStr<=.001)return 0;const s=clamp(shore(x,z)/45,0,1),m=(.2+.8*s*s*(3-2*s))*waveStr;let px=x,pz=z,y=0;
- for(let n=0;n<4;n++){let dx=0,dz=0;y=0;for(const[a,b,k,A,om]of W){if(k>.75)continue;const f=k*(a*px+b*pz)-om*time,c=cos(f)*A*m;dx+=a*c;dz+=b*c;y+=sin(f)*A*m;}px=x-dx;pz=z-dz;}return y;}
+function wave(x,z){const tw=U.uTsunami.value;if(waveStr<=.001&&tw.w<=.05)return 0;const sh=shore(x,z),s=clamp(sh/45,0,1),m=(.2+.8*s*s*(3-2*s))*waveStr;let px=x,pz=z,y=0;
+ if(waveStr>.001)for(let n=0;n<4;n++){let dx=0,dz=0;y=0;for(const[a,b,k,A,om]of W){if(k>.75)continue;const f=k*(a*px+b*pz)-om*time,c=cos(f)*A*m;dx+=a*c;dz+=b*c;y+=sin(f)*A*m;}px=x-dx;pz=z-dz;}
+ if(tw.w>.05){const ds=x*tw.x+z*tw.y-tw.z;y+=tw.w*(ds>0?exp(-(ds*ds)/160):exp(-(ds*ds)/1650))*clamp((sh+2)/20,0,1);}
+ return y;}
 
 const sandSurfaceY=(o,x,z)=>{
  const gy=ground(o,x,z);
@@ -5231,7 +5233,7 @@ function step(dt){
  onRamp=!!hitRamp;flying=!beached&&!anyWet&&depth<-.18;
  boostOn=!!K.sp&&boost>(boostOn?.5:2);
  const bstDrain=1-upg.bst*.2,bstRegen=1+upg.bst*.28;
- if(boostOn)boost=max(0,boost-(flying?18:30)*bstDrain*dt);else boost=min(100,boost+9*bstRegen*dt);
+ if(boostOn)boost=max(0,boost-(flying?18:30)*bstDrain*dt);else boost=min(100,boost+(9+(MP.on&&MP.drafting?14:0))*bstRegen*dt);
  boostF+=((boostOn?1:0)-boostF)*min(1,dt*10);
  if(cavT>0)cavT-=dt;if(landDelay>0)landDelay-=dt;
  S.vy-=(19+7*clamp(-S.vy*.5,0,1))*dt;
@@ -5270,9 +5272,19 @@ function step(dt){
   const dryStuck=beached&&beachIsle&&shoreOf(beachIsle,S.x,S.z)<-1.5;
   const engDead=boatDamaged;
   const engMul=1+upg.eng*.2,topMul=1+upg.eng*.15,trimMul=1+upg.trim*.14;
-  const drvT=(dryStuck||engDead)?0:(boostOn?27:th>0?13:th<0?-7:0)*engMul*(.55+.0045*hullHp),dragK=(boostOn?.0072:.0095)/(topMul*topMul);
+  const draftMul=(MP.on&&MP.drafting)?1.12:1;
+  const drvT=(dryStuck||engDead)?0:(boostOn?27:th>0?13:th<0?-7:0)*engMul*draftMul*(.55+.0045*hullHp),dragK=(boostOn?.0072:.0095)/((topMul*draftMul)*(topMul*draftMul));
   if(engDead&&th!==0&&beachToastCool<=0){beachToastCool=3.8;sputterSound();toast('Engine damaged! [E] Step ashore & repair OW·01');}
   v+=drvT*(cavT>0?.55:1)*dt;v-=(v*abs(v)*dragK+v*.12)*dt;v=max(v,-7);lat*=exp(-3*trimMul*dt);
+  /* Tsunami crest riding surge & lateral wall push */
+  if(U.uTsunami.value.w>.5){
+   const tw=U.uTsunami.value,dsT=S.x*tw.x+S.z*tw.y-tw.z;
+   if(abs(dsT)<16){
+    const pushK=exp(-(dsT*dsT)/120)*tw.w*dt;
+    S.vx+=tw.x*pushK*1.25;S.vz+=tw.y*pushK*1.25;
+    if(dsT>-4&&dsT<10&&random()<.55)spray(S.x+random()*3-1.5,wy+.4,S.z+random()*3-1.5,tw.x*4,2+random()*3,tw.y*4,.45,.18);
+   }
+  }
   S.h+=st*dt*1.25*trimMul*clamp(v/9,-1,1)*(1-min(.35,abs(v)/120));
   const tp=slope+clamp(v/35,0,1)*.07,tr=hitRamp?0:atan((hl-hr)/2.2)*.8-st*clamp(v/30,-1,1)*.32;
   const pK=landDelay>0?14:36,pD=landDelay>0?4.8:7.4;
@@ -5575,12 +5587,17 @@ if(mob||'ontouchstart'in window){
 /* multiplayer race over the artifact room: all state travels as presence */
 /* === ZERO-LAG WEBRTC P2P MULTIPLAYER (FREE-ROAM BOAT/FOOT/BIKE + 2–4P RACES) === */
 const RACE_LEVELS=[
- {name:'Calm Harbor',tag:'L1 EASY',gates:4,dMin:150,dMax:210,turn:.45,wave:.55,wind:.25,prize:250,fin:100},
- {name:'Rolling Channel',tag:'L2 MED',gates:6,dMin:175,dMax:255,turn:.75,wave:1.05,wind:.52,prize:500,fin:180},
- {name:'Choppy Offshore',tag:'L3 HARD',gates:8,dMin:210,dMax:300,turn:1.10,wave:1.60,wind:.82,prize:900,fin:300},
- {name:'Tempest Gauntlet',tag:'L4 PRO',gates:10,dMin:240,dMax:340,turn:1.45,wave:2.15,wind:1.00,prize:1500,fin:450},
+ {name:'Calm Harbor',tag:'L1 EASY',gates:4,dMin:150,dMax:210,turn:.45,wave:.55,wind:.25,tod:0,tsu:'none',wxShift:false,haz:0,ramps:0,rings:2,prize:250,fin:100},
+ {name:'Rolling Channel',tag:'L2 MED',gates:6,dMin:175,dMax:255,turn:.75,wave:1.05,wind:.52,tod:1,tsu:'none',wxShift:true,haz:3,ramps:1,rings:3,prize:500,fin:180},
+ {name:'Choppy Offshore',tag:'L3 HARD',gates:8,dMin:210,dMax:300,turn:1.10,wave:1.60,wind:.82,tod:1,tsu:'mid',wxShift:true,haz:6,ramps:2,rings:3,prize:900,fin:300},
+ {name:'Tempest Gauntlet',tag:'L4 PRO',gates:10,dMin:240,dMax:340,turn:1.45,wave:2.15,wind:1.00,tod:2,tsu:'multi',wxShift:true,haz:9,ramps:3,rings:4,prize:1500,fin:450},
+ {name:'Tsunami Zone',tag:'L5 IMPOSS',gates:10,dMin:250,dMax:355,turn:1.30,wave:1.85,wind:1.00,tod:2,tsu:'only',wxShift:true,haz:10,ramps:3,rings:4,prize:3000,fin:800},
 ];
-const MP={on:false,hold:false,host:false,code:'',gates:[],g:0,go:0,t0:0,f:0,beep:0,level:1,seq:0,totalGates:6,winnerName:'',winnerAnnounced:false,firstFinishAt:0,paid:false,results:new Map(),resOpen:false,resKey:'',ended:false,seaSaved:false,prevWave:1,prevWind:.35};
+const RACE_MODES={sprint:'SPRINT',circuit:'CIRCUIT',beacon:'BEACON',elim:'ELIM'};
+const MP={on:false,hold:false,host:false,code:'',gates:[],g:0,go:0,t0:0,f:0,beep:0,level:1,mode:'sprint',seq:0,totalGates:6,laps:1,lapStartT:0,bestLap:0,winnerName:'',winnerAnnounced:false,firstFinishAt:0,finCountdown:0,paid:false,results:new Map(),wins:new Map(),resOpen:false,resKey:'',ended:false,seaSaved:false,prevWave:1,prevWind:.35,prevTodMode:0,prevAutoT:0,drafting:false,wwT:0,wrongWay:false,elimT:22,elimOut:false,tsuWarned:-1,tsuActive:false,tsuWaveIdx:-1,wxStage:0,isNewPb:false,pbVal:0,hazards:[],rings:[],raceRamps:[],leaderGateT:[]};
+let mpSelLevel=1,mpSelMode='sprint',raceGrp=null,gateArch=null,nextArch=null,archBannerMat=null,archCheckTex=null,archOrangeMat=null,ringMat=null,hazMat=null,hRedMat=null,ringGeoC=null,hBodyGeoC=null,hBandGeoC=null,hTopGeoC=null;
+function loadRacePbs(){try{return JSON.parse(localStorage.getItem('ow-race-pbs')||'{}')||{};}catch(_){return{};}}
+function saveRacePb(key,sec){try{const m=loadRacePbs();if(!m[key]||sec<m[key]){m[key]=round(sec*10)/10;localStorage.setItem('ow-race-pbs',JSON.stringify(m));return m[key];}}catch(_){}return 0;}
 function syncSeaLockUI(){
  const locked=MP.on;
  if(locked){
@@ -5592,22 +5609,274 @@ function syncSeaLockUI(){
  }}
 function restorePreRaceSea(){
  if(!MP.seaSaved)return;
- const pw=MP.prevWave,pn=MP.prevWind;
+ const pw=MP.prevWave,pn=MP.prevWind,ptm=MP.prevTodMode,pat=MP.prevAutoT;
  MP.seaSaved=false;_raceSeaOverride=true;_mpWorldSuppress=true;
- try{setWaveStr(pw,true);if(typeof setWind==='function')setWind(pn,true);}
- finally{_raceSeaOverride=false;_mpWorldSuppress=false;}}
-let mpSelLevel=1;
+ try{
+  U.uTsunami.value.set(0,1,1e6,0);
+  setWaveStr(pw,true);if(typeof setWind==='function')setWind(pn,true);
+  if(ptm===3){todMode=3;autoT=pat;applySky(autoT,true);syncBar();}else setTime(ptm);
+ }finally{_raceSeaOverride=false;_mpWorldSuppress=false;}}
+function clearRaceObjects(){
+ if(raceGrp){const seen=new Set();scene.remove(raceGrp);raceGrp.traverse(o=>{if(o.isMesh&&o.geometry&&o.userData._raceOwn&&!seen.has(o.geometry)){seen.add(o.geometry);o.geometry.dispose();}});raceGrp=null;gateArch=null;nextArch=null;}
+ for(const r of MP.raceRamps){scene.remove(r.g);r.g.traverse(disposeIsleObj);const i=ramps.indexOf(r);if(i>=0)ramps.splice(i,1);}
+ MP.raceRamps=[];MP.hazards=[];MP.rings=[];
+ U.uTsunami.value.set(0,1,1e6,0);
+ if($('race_alerts'))$('race_alerts').hidden=true;}
+function makeCheckTex(){
+ const cv=document.createElement('canvas');cv.width=128;cv.height=32;const c=cv.getContext('2d');
+ for(let y=0;y<4;y++)for(let x=0;x<16;x++){c.fillStyle=(x+y)%2?'#141413':'#f4f1ea';c.fillRect(x*8,y*8,8,8);}
+ const t=new T.CanvasTexture(cv);t.wrapS=t.wrapT=T.RepeatWrapping;t.needsUpdate=true;return t;}
+function buildRaceObjects(code,lvIdx,seq){
+ clearRaceObjects();
+ const lv=RACE_LEVELS[lvIdx];
+ raceGrp=new T.Group();
+ if(!archOrangeMat)archOrangeMat=new T.MeshBasicMaterial({color:0xff4d1c,transparent:true,opacity:.88});
+ if(!archCheckTex)archCheckTex=makeCheckTex();
+ if(!archBannerMat)archBannerMat=new T.MeshBasicMaterial({map:archCheckTex,side:T.DoubleSide});
+ if(!ringMat)ringMat=new T.MeshBasicMaterial({color:0x36e6ff,transparent:true,opacity:.78,side:T.DoubleSide,depthWrite:false});
+ if(!hazMat)hazMat=PM('#e8b818',.38,.2);
+ if(!hRedMat)hRedMat=PM('#d92c1e',.35,.2);
+ if(!ringGeoC){ringGeoC=new T.RingGeometry(4.2,7.2,24);ringGeoC.rotateX(-PI/2);}
+ if(!hBodyGeoC)hBodyGeoC=new T.CylinderGeometry(.9,1.25,2.2,10);
+ if(!hBandGeoC)hBandGeoC=new T.CylinderGeometry(.98,.98,.5,10);
+ if(!hTopGeoC)hTopGeoC=new T.ConeGeometry(.8,1.1,8);
+ const mkArch=(isNext)=>{
+  const g=new T.Group();
+  const pylonG=new T.CylinderGeometry(isNext?.42:.62,isNext?.72:.98,isNext?6.8:9.5,10);
+  const pMat=isNext?new T.MeshBasicMaterial({color:0xf0a800,transparent:true,opacity:.36}):archOrangeMat;
+  for(const s of[-1,1]){
+   const py=new T.Mesh(pylonG,pMat);py.position.set(s*11.5,isNext?3.1:4.4,0);py.userData._raceOwn=true;g.add(py);
+   if(!isNext){
+    const base=new T.Mesh(new T.CylinderGeometry(1.5,1.8,1.1,10),white);base.position.set(s*11.5,.25,0);base.userData._raceOwn=true;g.add(base);
+    const bulb=new T.Mesh(new T.SphereGeometry(.75,10,8),glow('#ffd24d',3.2));bulb.position.set(s*11.5,9.6,0);bulb.userData._raceOwn=true;g.add(bulb);
+   }
+  }
+  const bar=new T.Mesh(new T.PlaneGeometry(23,isNext?1.1:2.0),isNext?pMat:archBannerMat);
+  bar.position.set(0,isNext?6.1:8.2,0);bar.userData._raceOwn=true;g.add(bar);g.userData.bar=bar;
+  return g;
+ };
+ gateArch=mkArch(false);nextArch=mkArch(true);
+ raceGrp.add(gateArch,nextArch);
+ /* Seeded course boost rings, floating hazards & wave-jump ramps along straightaways */
+ const r=rng(([...code].reduce((a,c)=>a*31+c.charCodeAt(0)|0,19)+lvIdx*131+seq*419)|0);
+ const segN=MP.gates.length;
+ let prevX=0,prevZ=0;
+ const segs=[];
+ for(let i=0;i<segN;i++){
+  const gx=MP.gates[i][0],gz=MP.gates[i][1],ang=atan2(gx-prevX,gz-prevZ),len=hypot(gx-prevX,gz-prevZ);
+  segs.push({ax:prevX,az:prevZ,bx:gx,bz:gz,ang,len});
+  prevX=gx;prevZ=gz;
+ }
+ /* Boost rings (glowing cyan water halos) */
+ for(let k=0;k<lv.rings&&k<segs.length;k++){
+  const sg=segs[Math.floor((k+.5)*segs.length/lv.rings)%segs.length];
+  const u=.38+r()*.24,rx=sg.ax+(sg.bx-sg.ax)*u,rz=sg.az+(sg.bz-sg.az)*u;
+  if(!clear(rx,rz))continue;
+  const m=new T.Mesh(ringGeoC,ringMat);m.position.set(rx,.28,rz);m.userData._raceOwn=false;raceGrp.add(m);
+  MP.rings.push({x:rx,z:rz,m,cool:0});
+ }
+ /* Floating red/yellow hazard buoys (slow & splash on hit, zero wreck) */
+ for(let k=0;k<lv.haz&&segs.length>0;k++){
+  const sg=segs[k%segs.length];
+  const u=.28+r()*.46,side=(r()<.5?-1:1)*(7+r()*12);
+  const hx=sg.ax+(sg.bx-sg.ax)*u+cos(sg.ang)*side,hz=sg.az+(sg.bz-sg.az)*u-sin(sg.ang)*side;
+  if(!clear(hx,hz))continue;
+  const g=new T.Group();
+  const bd=new T.Mesh(hBodyGeoC,hazMat);bd.position.y=.6;g.add(bd);
+  const bn=new T.Mesh(hBandGeoC,hRedMat);bn.position.y=1.1;g.add(bn);
+  const tp=new T.Mesh(hTopGeoC,hRedMat);tp.position.y=2.25;g.add(tp);
+  g.position.set(hx,0,hz);raceGrp.add(g);
+  MP.hazards.push({x:hx,z:hz,g,cool:0,ph:r()*6.28});
+ }
+ /* Course wave-jump ramps aligned cleanly along the racing line! */
+ for(let k=0;k<lv.ramps&&k<segs.length;k++){
+  const sg=segs[Math.min(segs.length-1,1+k*2)];
+  const u=.50,rx=sg.ax+(sg.bx-sg.ax)*u-cos(sg.ang)*6,rz=sg.az+(sg.bz-sg.az)*u+sin(sg.ang)*6;
+  if(!clear(rx,rz))continue;
+  const rp=addRamp(rx,rz,sg.ang,18,7.2,4.4);
+  MP.raceRamps.push(rp);
+ }
+ scene.add(raceGrp);
+ syncGateArches();}
+function syncGateArches(){
+ if(!gateArch||!MP.gates.length)return;
+ const cur=MP.gates[MP.g];
+ if(cur){
+  const prev=MP.g>0?MP.gates[MP.g-1]:[0,0];
+  const ang=atan2(cur[0]-prev[0],cur[1]-prev[1]);
+  gateArch.position.set(cur[0],wave(cur[0],cur[1]),cur[1]);
+  gateArch.rotation.y=ang;
+  const isFin=MP.g===MP.totalGates-1;
+  if(gateArch.userData.bar)gateArch.userData.bar.material=isFin?archBannerMat:archOrangeMat;
+  gateArch.visible=true;
+ }else gateArch.visible=false;
+ const nxt=MP.gates[MP.g+1];
+ if(nxt&&cur){
+  nextArch.position.set(nxt[0],wave(nxt[0],nxt[1]),nxt[1]);
+  nextArch.rotation.y=atan2(nxt[0]-cur[0],nxt[1]-cur[1]);
+  nextArch.visible=true;
+ }else if(nextArch)nextArch.visible=false;}
+function playTsunamiRumble(){
+ if(!AC||muted)return;
+ const t=AC.currentTime,o=AC.createOscillator(),g=AC.createGain();
+ o.type='sine';o.frequency.setValueAtTime(58,t);o.frequency.exponentialRampToValueAtTime(34,t+2.2);
+ g.gain.setValueAtTime(.001,t);g.gain.linearRampToValueAtTime(.22,t+.45);g.gain.exponentialRampToValueAtTime(.001,t+2.6);
+ o.connect(g);g.connect(MG);o.start(t);o.stop(t+2.7);}
+function stepRaceDirector(dt){
+ if(!MP.on)return;
+ const lv=RACE_LEVELS[clamp(MP.level|0,0,RACE_LEVELS.length-1)];
+ const el=max(0,(performance.now()-MP.t0)/1000);
+ /* 1. Synced 3D Tsunami waves (L3 mid-race, L4 multi, L5 IMPOSSIBLE continuous tsunami-only!) */
+ let tsuShowAlert=false,tsuTxt='🌊 TSUNAMI INCOMING';
+ if(MP.hold&&lv.tsu==='only'){tsuShowAlert=true;tsuTxt='🌊 IMPOSSIBLE · TSUNAMI ZONE';}
+ if(!MP.hold&&lv.tsu!=='none'){
+  let activeIdx=-1,localT=0,wHeight=8.2,period=22,baseAng=(((MP.seq*1.7+MP.level*.9)%6.28));
+  if(lv.tsu==='mid'){
+   if(el>=10&&el<14){tsuShowAlert=true;tsuTxt='🌊 TSUNAMI IN 4S — BRACE!';if(MP.tsuWarned!==0){MP.tsuWarned=0;playTsunamiRumble();toast('🌊 TSUNAMI INCOMING!');}}
+   if(el>=14&&el<=40){activeIdx=0;localT=el-14;wHeight=8.4;}
+  }else if(lv.tsu==='multi'){
+   period=22;const k=Math.floor((el-10)/period);
+   if(el>=6){
+    const nextStart=10+max(0,k+1)*period;
+    if(nextStart-el<4.0&&nextStart-el>0){tsuShowAlert=true;tsuTxt=`🌊 TSUNAMI #${max(1,k+2)} INCOMING`;if(MP.tsuWarned!==k+1){MP.tsuWarned=k+1;playTsunamiRumble();}}
+    if(el>=10&&el-(10+k*period)<20){activeIdx=k;localT=el-(10+k*period);wHeight=9.4;}
+   }
+  }else if(lv.tsu==='only'){
+   period=14;const k=Math.floor(el/period);
+   activeIdx=k;localT=el-k*period;wHeight=10.8;
+   tsuShowAlert=true;tsuTxt=`🌊 TSUNAMI WAVE #${k+1} · 11M WALL`;
+   if(MP.tsuWaveIdx!==k){MP.tsuWaveIdx=k;MP.tsuOrigin=undefined;playTsunamiRumble();}
+  }
+  if(activeIdx>=0){
+   const ang=baseAng+activeIdx*1.15;
+   const dx=sin(ang),dz=cos(ang);
+   const refDot=S.x*dx+S.z*dz;
+   if(MP.tsuWaveIdx!==activeIdx&&lv.tsu!=='only'){MP.tsuWaveIdx=activeIdx;MP.tsuOrigin=refDot-260;}
+   else if(lv.tsu==='only'&&!Number.isFinite(MP.tsuOrigin))MP.tsuOrigin=refDot-220;
+   const env=sin(clamp(localT/(lv.tsu==='only'?14:22),0,1)*PI);
+   const h=wHeight*Math.pow(env,.35);
+   const speed=lv.tsu==='only'?24:20;
+   const crest=(MP.tsuOrigin!==undefined?MP.tsuOrigin:(refDot-220))+localT*speed;
+   U.uTsunami.value.set(dx,dz,crest,h);
+   MP.tsuActive=h>1.5;
+  }else{U.uTsunami.value.set(0,1,1e6,0);MP.tsuActive=false;MP.tsuOrigin=undefined;}
+ }else{U.uTsunami.value.set(0,1,1e6,0);MP.tsuActive=false;}
+ /* 2. Mid-race dynamic weather & dramatic lighting shifts (+ synchronized lightning on L4/L5!) */
+ if(!MP.hold&&lv.wxShift){
+  const prog=clamp(MP.g/max(1,MP.totalGates),0,1);
+  const gust=sin(el*.55)*.10;
+  const tgtW=clamp(lv.wave+prog*.32+gust*.4,.35,2.4);
+  const tgtN=clamp(lv.wind+prog*.22+gust,.15,1.0);
+  _raceSeaOverride=true;_mpWorldSuppress=true;
+  try{
+   waveStr+=(tgtW-waveStr)*min(1,dt*.45);U.waveStr.value=waveStr;
+   windStr+=(tgtN-windStr)*min(1,dt*.45);U.windStr.value=windStr;
+  }finally{_raceSeaOverride=false;_mpWorldSuppress=false;}
+  const targetTod=lv.tod+(lv.tsu==='only'?0:(prog>.55?1:0));
+  if(targetTod!==MP.wxStage){MP.wxStage=targetTod;applySky(min(2,targetTod),false);if(prog>.55&&lv.tsu==='none')toast('⛈ Weather shifting — rough gusts ahead!');}
+  /* Brief synced lightning flash in L4/L5 storms */
+  if(lv.tsu==='multi'||lv.tsu==='only'){
+   const fl=sin(el*1.9)*sin(el*7.3);
+   if(fl>.965)U.sunC.value.setRGB(2.6,2.8,3.2);
+   else if(U.sunC.value.r>1.2)U.sunC.value.copy(lin(TOD[2][1]));
+  }
+ }
+ /* 3. Animate gate arches, boost rings, and hazard buoys */
+ syncGateArches();
+ for(const rg of MP.rings){
+  if(rg.cool>0)rg.cool=max(0,rg.cool-dt);
+  rg.m.position.y=wave(rg.x,rg.z)+.28;
+  rg.m.rotation.z=time*1.6;
+  const sc=1+sin(time*4)*.07;rg.m.scale.set(sc,sc,1);
+  if(!MP.hold&&!MP.f&&rg.cool<=0&&hypot(S.x-rg.x,S.z-rg.z)<8.2){
+   rg.cool=5.0;boost=min(100,boost+34);
+   const fx=sin(S.h),fz=cos(S.h);S.vx+=fx*10.5;S.vz+=fz*10.5;
+   chime(5);shake=max(shake,.16);toast('⚡ BOOST RING! +34%');
+  }
+ }
+ for(const hz of MP.hazards){
+  if(hz.cool>0)hz.cool=max(0,hz.cool-dt);
+  hz.g.position.y=wave(hz.x,hz.z);
+  hz.g.rotation.set(sin(time*1.8+hz.ph)*.14,0,cos(time*1.5+hz.ph)*.14);
+  if(!MP.hold&&!MP.f&&hz.cool<=0&&hypot(S.x-hz.x,S.z-hz.z)<3.6){
+   hz.cool=1.6;S.vx*=.58;S.vz*=.58;shake=max(shake,.38);thud(.55);
+   const wyH=wave(hz.x,hz.z);for(let k=0;k<8;k++)spray(hz.x+(random()-.5),wyH+.3,hz.z+(random()-.5),(random()-.5)*4,1.5+random()*2.5,(random()-.5)*4,.45,.15);
+   toast('⚠ Buoy strike! Slowed');
+  }
+ }
+ /* 4. Wake slipstream drafting (+12% speed behind rival boats!) */
+ let drafting=false;
+ if(!MP.hold&&!MP.f&&mpNet.isActive()){
+  const fx=sin(S.h),fz=cos(S.h);
+  for(const p of mpNet.getPeers().values()){
+   if(!p.validOut)continue;const q=p.out;if((q.flags&FLAG_ON_FOOT)!==0)continue;
+   const rSp=hypot(q.bvx,q.bvz);if(rSp<7)continue;
+   const dx=q.bx-S.x,dz=q.bz-S.z,d=hypot(dx,dz);
+   if(d>9&&d<40){
+    const rfx=sin(q.bh),rfz=cos(q.bh);
+    if((dx*fx+dz*fz)/d>.86&&(dx*rfx+dz*rfz)/d>.80){drafting=true;break;}
+   }
+  }
+ }
+ MP.drafting=drafting;
+ /* 5. Wrong-way check */
+ const curG=MP.gates[MP.g];
+ if(!MP.hold&&!MP.f&&curG&&hypot(S.vx,S.vz)>5){
+  const dx=curG[0]-S.x,dz=curG[1]-S.z,d=max(.1,hypot(dx,dz));
+  const dot=(sin(S.h)*dx+cos(S.h)*dz)/d;
+  if(dot<-.45)MP.wwT+=dt;else MP.wwT=0;
+  MP.wrongWay=MP.wwT>1.0;
+ }else{MP.wwT=0;MP.wrongWay=false;}
+ /* 6. Elimination mode knockout timer */
+ if(MP.mode==='elim'&&!MP.hold&&!MP.elimOut&&!MP.f){
+  MP.elimT-=dt;
+  if(MP.elimT<=0){
+   MP.elimT=22;
+   const rows=collectRaceStandings();
+   if(rows.length>1&&rows[rows.length-1].self&&rows[rows.length-1].time===0){
+    MP.elimOut=true;MP.f=999.9;toast('Eliminated! Finished last on the clock');checkRaceStatus();renderRaceResults();
+   }else toast('Round survived! Next elimination in 22s');
+  }
+ }
+ /* 7. 10-second finish countdown after 1st place settles */
+ if(MP.winnerAnnounced&&!MP.ended&&MP.finCountdown>0){
+  MP.finCountdown=max(0,MP.finCountdown-dt);
+  if(MP.finCountdown<=0){MP.ended=true;MP.resKey='';renderRaceResults();}
+ }
+ /* 8. Update crisp live race alert pills */
+ const showAl=MP.on&&(tsuShowAlert||MP.wrongWay||MP.drafting||(MP.winnerAnnounced&&!MP.ended&&MP.finCountdown>0));
+ if($('race_alerts')){$('race_alerts').hidden=!showAl;}
+ if($('ra_tsu')){$('ra_tsu').hidden=!tsuShowAlert;$('ra_tsu').textContent=tsuTxt;}
+ if($('ra_ww'))$('ra_ww').hidden=!MP.wrongWay;
+ if($('ra_draft'))$('ra_draft').hidden=!MP.drafting;
+ if($('ra_fin')){$('ra_fin').hidden=!(MP.winnerAnnounced&&!MP.ended&&MP.finCountdown>0);$('ra_fin').textContent=`FINISH IN ${Math.ceil(MP.finCountdown)}S`;}}
 const _mpTx={flags:0,gate:0,drink:0,sipping:0,bx:0,bz:0,bh:0,bvx:0,bvz:0,bAlt:0,bp:0,px:0,py:0,pz:0,pyaw:0,pspd:0,raceFinish:0};
 const _DRINK_IDX={coconut:1,mango:2,espresso:3,coldbrew:4};
 const _rmtMouth=V3(0,.104,.144);
 const remoteRigs=new Map();
 const rng=a=>()=>{let t=a+=0x6D2B79F5;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296;};
 const clear=(x,z)=>{const ci=floor(x/CELL),cj=floor(z/CELL);for(let i=ci-1;i<=ci+1;i++)for(let j=cj-1;j<=cj+1;j++){const o=spec(i,j);if(o&&hypot(x-o.x,z-o.z)<o.r*1.32+34)return false;}return true;};
-function course(code,level=1,seq=0){
+function course(code,level=1,seq=0,mode='sprint'){
  const lv=RACE_LEVELS[clamp(level|0,0,RACE_LEVELS.length-1)];
  const seed=([...code].reduce((a,c)=>a*31+c.charCodeAt(0)|0,7)+level*97+seq*313)|0;
  const r=rng(seed),g=[];let x=0,z=0,h=0;
- for(let n=0;n<lv.gates;n++)for(let i=0;i<60;i++){const a=h+(r()-.5)*(i<30?lv.turn*2:4),d=lv.dMin+r()*(lv.dMax-lv.dMin),nx=x+sin(a)*d,nz=z+cos(a)*d;if(clear(nx,nz)||i===59){x=nx;z=nz;h=a;g.push([x,z]);break;}}
+ if(mode==='circuit'){
+  const baseN=min(7,max(4,round(lv.gates*.65))),rad=165+level*28;
+  const cx=0,cz=rad+45;
+  const lapPts=[];
+  for(let i=0;i<baseN;i++){
+   const a=-PI/2+(i/baseN)*PI*2;
+   let px=cx+cos(a)*rad,pz=cz+sin(a)*rad;
+   if(!clear(px,pz)){px+=cos(a)*45;pz+=sin(a)*45;}
+   lapPts.push([px,pz]);
+  }
+  for(let l=0;l<2;l++)for(const p of lapPts)g.push([p[0],p[1]]);
+  return g;
+ }
+ const count=mode==='beacon'?5:mode==='elim'?8:lv.gates;
+ const turnK=mode==='beacon'?2.15:lv.turn*2;
+ const spK=mode==='beacon'?1.22:1.0;
+ for(let n=0;n<count;n++)for(let i=0;i<60;i++){const a=h+(r()-.5)*(i<30?turnK:4),d=(lv.dMin+r()*(lv.dMax-lv.dMin))*spK,nx=x+sin(a)*d,nz=z+cos(a)*d;if(clear(nx,nz)||i===59){x=nx;z=nz;h=a;g.push([x,z]);break;}}
  return g;}
 /* Clean lightweight boat shell template captured BEFORE async GLB crew loads — strip dummy procMen crew! */
 const ghost=boat.clone();ghost.visible=false;
@@ -5761,6 +6030,7 @@ function showMp(){
 function syncMpRaceButtons(){
  const list=mpNet.getSummary(),isH=mpNet.isHost(),enough=list.length>=2;
  if($('mplv')){$('mplv').hidden=!isH;Array.from($('mplv').children).forEach((b,i)=>b.classList.toggle('act',i===mpSelLevel));}
+ if($('mpmode')){$('mpmode').hidden=!isH;Array.from($('mpmode').children).forEach(b=>b.classList.toggle('act',b.dataset.mode===mpSelMode));}
  if($('mps')){$('mps').hidden=!(isH&&enough&&!MP.on);$('mps').textContent='Start race';}
  if($('mpe')){$('mpe').hidden=!MP.on;$('mpe').textContent=isH?'End race':'Leave race';}
  if($('race_end')){$('race_end').hidden=!MP.on;$('race_end').textContent=isH?'End race':'Leave race';}}
@@ -5770,8 +6040,10 @@ function updateMpList(list){
  if(!$('mpwho'))return;
  $('mpwho').innerHTML=list.map(p=>{
   const c=PEER_COLORS[clamp(p.colorIdx|0,0,PEER_COLORS.length-1)];
+  const wc=MP.wins.get(p.self?'me':p.id)||0;
+  const crown=wc>0?` 👑${wc}`:'';
   const rttTxt=p.self?(p.isHost?'HOST':'YOU'):(p.rtt?`${p.rtt}ms${p.fastOpen?' UDP':' RELAY'}`:(p.fastOpen?'UDP':'RELAY'));
-  return`<div><span class="mpdot" style="background:${c}"></span>${String(p.name).replace(/[<>&]/g,'')}<span class="mprtt">${rttTxt}</span></div>`;
+  return`<div><span class="mpdot" style="background:${c}"></span>${String(p.name).replace(/[<>&]/g,'')}${crown}<span class="mprtt">${rttTxt}</span></div>`;
  }).join('');}
 let _mpWorldSuppress=false;
 function syncMpWorld(){if(_mpWorldSuppress||!mpNet.isActive()||!mpNet.isHost())return;mpNet.sendWorld({todMode,autoT,waveStr,windStr});}
@@ -5788,14 +6060,15 @@ const mpNet=createMultiplayerManager({
     else setTime(w.todMode);
    }
   }finally{_mpWorldSuppress=false;}},
- onRaceStart:(go,c,lv,seq)=>{if(c)MP.code=c;race(go,lv,seq);},
+ onRaceStart:(go,c,lv,seq,mode)=>{if(c)MP.code=c;race(go,lv,seq,mode);},
  onRaceEnd:()=>{endRace(true,'Host ended the race');},
  onPeerRemove:(id,name,reason)=>{
   const r=remoteRigs.get(id);if(r){disposeRemoteRig(r);remoteRigs.delete(id);}
   if(name&&reason&&mpNet.isActive())toast(reason==='timeout'?`${name} disconnected.`:`${name} left the room.`);},
  onHostLeft:(name,reason)=>{
+  clearRaceObjects();
   if($('race_res'))$('race_res').hidden=true;
-  Object.assign(MP,{on:false,hold:false,host:false,code:'',go:0,f:0,g:0,winnerName:'',winnerAnnounced:false,firstFinishAt:0,paid:false,resOpen:false,resKey:'',ended:false});
+  Object.assign(MP,{on:false,hold:false,host:false,code:'',go:0,f:0,g:0,winnerName:'',winnerAnnounced:false,firstFinishAt:0,finCountdown:0,paid:false,resOpen:false,resKey:'',ended:false,drafting:false,wwT:0,wrongWay:false,elimOut:false,tsuWarned:-1,tsuActive:false,tsuWaveIdx:-1,tsuOrigin:undefined,isNewPb:false,pbVal:0});
   restorePreRaceSea();syncSeaLockUI();
   MP.results.clear();syncMpRaceButtons();
   bea.scale.setScalar(1);newBeacon();showMp();
@@ -5822,6 +6095,8 @@ function collectRaceStandings(){
   rows.push({id,name:p.name||'Sailor',colorIdx:p.colorIdx,gate:g,total:MP.totalGates,time:tm,self:false});
  }
  rows.sort((a,b)=>{
+  const ao=a.time>=900,bo=b.time>=900;
+  if(ao!==bo)return ao?1:-1;
   if(a.time>0&&b.time>0)return a.time-b.time;
   if(a.time>0)return -1;
   if(b.time>0)return 1;
@@ -5835,17 +6110,24 @@ function renderRaceResults(){
  const key=`${MP.ended?1:0}:${MP.level}:${rows.map(r=>`${r.id}:${r.gate}:${r.time.toFixed(1)}`).join('|')}`;
  if(MP.resOpen&&key===MP.resKey)return;
  MP.resKey=key;
- const win=rows.find(r=>r.time>0);
+ const win=rows.find(r=>r.time>0&&r.time<900);
  const allDone=rows.every(r=>r.time>0);
  const waitingPhoto=win&&!allDone&&!MP.winnerAnnounced&&!MP.ended;
- if($('rr_eye'))$('rr_eye').textContent=(MP.ended||allDone)?`${lv.tag} · FINAL STANDINGS`:waitingPhoto?`${lv.tag} · PHOTO FINISH…`:`${lv.tag} · LIVE FINISH`;
+ if($('rr_eye'))$('rr_eye').textContent=(MP.ended||allDone)?`${lv.tag} · ${RACE_MODES[MP.mode]||'SPRINT'} · FINAL`:waitingPhoto?`${lv.tag} · PHOTO FINISH…`:`${lv.tag} · LIVE FINISH`;
  if($('rr_title'))$('rr_title').textContent=waitingPhoto?'Checking Winner…':win?(win.self?'You Win!':`${String(win.name).slice(0,14)} Wins!`):'Race Ended';
- if($('rr_sub'))$('rr_sub').textContent=`${lv.name} · ${lv.gates} gates · Waves ${round(lv.wave*100)}% · Wind ${round(lv.wind*100)}%${win&&!waitingPhoto?` · ${win.time.toFixed(1)}s`:''}`;
+ if($('rr_sub'))$('rr_sub').textContent=`${lv.name} · ${MP.totalGates} gates · Waves ${round(lv.wave*100)}% · Wind ${round(lv.wind*100)}%${lv.tsu==='only'?' · TSUNAMI ONLY':''}${win&&!waitingPhoto?` · ${win.time.toFixed(1)}s`:''}`;
+ if($('rr_pb')){
+  if(MP.isNewPb){$('rr_pb').hidden=false;$('rr_pb').textContent=`★ New Personal Best: ${MP.pbVal.toFixed(1)}s`;}
+  else if(MP.pbVal>0){$('rr_pb').hidden=false;$('rr_pb').textContent=`Best (${lv.tag}): ${MP.pbVal.toFixed(1)}s`;}
+  else $('rr_pb').hidden=true;
+ }
  if($('rr_rows'))$('rr_rows').innerHTML=rows.map((r,i)=>{
   const c=PEER_COLORS[clamp(r.colorIdx|0,0,PEER_COLORS.length-1)];
-  const rk=r.time>0?(i===0?'1ST':i===1?'2ND':i===2?'3RD':`${i+1}TH`):'—';
-  const tm=r.time>0?`${r.time.toFixed(1)}s`:`${r.gate}/${r.total}`;
-  return`<div class="rr_row${i===0&&r.time>0?' win':''}"><span class="rr_rk">${rk}</span><span class="rr_nm"><span class="mpdot" style="background:${c};width:7px;height:7px;border-radius:50%;display:inline-block"></span>${String(r.name).replace(/[<>&]/g,'')}${r.self?' (YOU)':''}</span><span class="rr_tm">${tm}</span></div>`;
+  const isOut=r.time>=900;
+  const rk=r.time>0&&!isOut?(i===0?'1ST':i===1?'2ND':i===2?'3RD':`${i+1}TH`):(isOut?'OUT':'—');
+  const wc=MP.wins.get(r.id)||0,crown=wc>0?` 👑${wc}`:'';
+  const tm=isOut?'OUT':r.time>0?`${r.time.toFixed(1)}s`:`${r.gate}/${r.total}`;
+  return`<div class="rr_row${i===0&&r.time>0&&!isOut?' win':''}"><span class="rr_rk">${rk}</span><span class="rr_nm"><span class="mpdot" style="background:${c};width:7px;height:7px;border-radius:50%;display:inline-block"></span>${String(r.name).replace(/[<>&]/g,'')}${r.self?' (YOU)':''}${crown}</span><span class="rr_tm">${tm}</span></div>`;
  }).join('');
  const isH=mpNet.isHost(),canStart=isH&&mpNet.getSummary().length>=2;
  if($('rr_again'))$('rr_again').hidden=!canStart;
@@ -5860,13 +6142,16 @@ function checkRaceStatus(){
  }
  if(MP.f>0&&!MP.results.has('me'))MP.results.set('me',{time:MP.f,name:'YOU'});
  const rows=collectRaceStandings();
- const win=rows.find(r=>r.time>0);
+ const win=rows.find(r=>r.time>0&&r.time<900);
  const allDone=rows.length>0&&rows.every(r=>r.time>0);
  if(win&&!MP.firstFinishAt)MP.firstFinishAt=performance.now();
  /* Photo-finish window (1.2 s) ensures lowest synced race TIME always wins, never whoever crossed/sent packet first! */
  const settleNow=win&&(allDone||(performance.now()-MP.firstFinishAt>=1200));
  if(settleNow&&!MP.winnerAnnounced){
   MP.winnerAnnounced=true;MP.winnerName=win.self?'YOU':win.name;
+  MP.finCountdown=allDone?0:10.0;
+  MP.wins.set(win.id,(MP.wins.get(win.id)||0)+1);
+  updateMpList(mpNet.getSummary());
   chime(win.self?6:4);
   if(AC&&!muted){tone(523,.0,.18,.12);tone(659,.14,.18,.12);tone(784,.28,.34,.14);}
   const lv=RACE_LEVELS[clamp(MP.level|0,0,RACE_LEVELS.length-1)];
@@ -5876,38 +6161,47 @@ function checkRaceStatus(){
    toast(`🏆 ${win.name.toUpperCase()} WINS! (${win.time.toFixed(1)}s)`);
   }
   if(MP.f>0&&!MP.paid){MP.paid=true;cash+=lv.fin;save();}
+  if(MP.f>0&&!MP.elimOut){
+   const pbKey=`${MP.mode}_${MP.level}`,prev=loadRacePbs()[pbKey]||0;
+   const saved=saveRacePb(pbKey,MP.f);
+   if(saved>0){MP.isNewPb=true;MP.pbVal=saved;}else{MP.isNewPb=false;MP.pbVal=prev;}
+  }
   MP.resKey='';renderRaceResults();
  }else if(MP.resOpen){
   renderRaceResults();
  }
  if(allDone&&!MP.ended){
-  MP.ended=true;MP.resKey='';renderRaceResults();
+  MP.ended=true;MP.finCountdown=0;MP.resKey='';renderRaceResults();
  }}
-function race(go,level=mpSelLevel,seq=0){
+function race(go,level=mpSelLevel,seq=0,mode=mpSelMode){
  if(onFoot)exitFoot(true);
  const lvIdx=clamp(level|0,0,RACE_LEVELS.length-1);
  const lv=RACE_LEVELS[lvIdx];
- mpSelLevel=lvIdx;
+ const useMode=RACE_MODES[mode]?mode:'sprint';
+ mpSelLevel=lvIdx;mpSelMode=useMode;
  MP.code=mpNet.getCode()||MP.code;
- if(!MP.seaSaved){MP.prevWave=waveStr;MP.prevWind=windStr;MP.seaSaved=true;}
+ if(!MP.seaSaved){MP.prevWave=waveStr;MP.prevWind=windStr;MP.prevTodMode=todMode;MP.prevAutoT=autoT;MP.seaSaved=true;}
  MP.results.clear();
+ const gList=course(MP.code,lvIdx,seq|0,useMode);
  /* RTT-compensated shared start time: Host & Guests hit GO! simultaneously (zero start-order advantage!) */
  const hostNow=mpNet.isHost()?Date.now():(Date.now()+mpNet.getHostClockOffset());
  const leftMs=go>1e12?clamp(go-hostNow,1400,6000):4200;
- Object.assign(MP,{go,level:lvIdx,seq:seq|0,totalGates:lv.gates,gates:course(MP.code,lvIdx,seq|0),g:0,f:0,on:true,hold:true,t0:performance.now()+leftMs,beep:0,winnerName:'',winnerAnnounced:false,firstFinishAt:0,paid:false,resOpen:false,resKey:'',ended:false});
+ Object.assign(MP,{go,level:lvIdx,mode:useMode,seq:seq|0,totalGates:gList.length,gates:gList,g:0,f:0,on:true,hold:true,t0:performance.now()+leftMs,lapStartT:performance.now()+leftMs,bestLap:0,beep:0,winnerName:'',winnerAnnounced:false,firstFinishAt:0,finCountdown:0,paid:false,resOpen:false,resKey:'',ended:false,drafting:false,wwT:0,wrongWay:false,elimT:22,elimOut:false,tsuWarned:-1,tsuActive:false,tsuWaveIdx:-1,tsuOrigin:undefined,wxStage:lv.tod,isNewPb:false,pbVal:loadRacePbs()[`${useMode}_${lvIdx}`]||0,leaderGateT:[]});
  _raceSeaOverride=true;_mpWorldSuppress=true;
- try{setWaveStr(lv.wave,true);if(typeof setWind==='function')setWind(lv.wind,true);}
+ try{setWaveStr(lv.wave,true);if(typeof setWind==='function')setWind(lv.wind,true);applySky(lv.tod,false);}
  finally{_raceSeaOverride=false;_mpWorldSuppress=false;}
  syncSeaLockUI();
- const x=lane();boost=100;boatDamaged=false;hullHp=100;setHullScuff(false);beached=false;ropeTied=false;Object.assign(S,{x,z:0,h:0,vx:0,vz:0,vy:0,p:0,pv:0,r:0,rv:0,air:0});S.y=S.pw=wave(x,0);camH=0;trail.length=0;mark();
+ const x=lane();boost=100;boatDamaged=false;hullHp=100;setHullScuff(false);beached=false;ropeTied=false;Object.assign(S,{x,z:0,h:0,vx:0,vz:0,vy:0,p:0,pv:0,r:0,rv:0,air:0});S.y=S.pw=wave(x,0);camH=0;trail.length=0;
+ buildRaceObjects(MP.code,lvIdx,seq|0);mark();
  if($('mpp'))$('mpp').hidden=true;
  if($('race_res'))$('race_res').hidden=true;
  syncMpRaceButtons();
- toast(`${lv.tag} · Waves ${round(lv.wave*100)}% · Wind ${round(lv.wind*100)}% (locked) · ${lv.gates} gates`);}
+ toast(`${lv.tag} ${RACE_MODES[useMode]} · Waves ${round(lv.wave*100)}% · Wind ${round(lv.wind*100)}%${lv.tsu==='only'?' · TSUNAMI ONLY!':lv.tsu!=='none'?' · TSUNAMI RISK':''}`);}
 function endRace(quiet=false,msgText=''){
+ clearRaceObjects();
  if(!MP.on&&!MP.resOpen){if($('race_res'))$('race_res').hidden=true;restorePreRaceSea();syncSeaLockUI();return;}
  MP.ended=true;
- Object.assign(MP,{on:false,hold:false,g:0,f:0,go:0,firstFinishAt:0,resOpen:false,resKey:''});
+ Object.assign(MP,{on:false,hold:false,g:0,f:0,go:0,firstFinishAt:0,finCountdown:0,resOpen:false,resKey:'',drafting:false,wrongWay:false,tsuActive:false,tsuOrigin:undefined});
  MP.results.clear();
  restorePreRaceSea();syncSeaLockUI();
  if($('race_res'))$('race_res').hidden=true;
@@ -5916,13 +6210,34 @@ function endRace(quiet=false,msgText=''){
  if(msgText)toast(msgText);else if(!quiet)toast('Returned to free-roam');}
 function reach(){if(!MP.on){combo=comboT>0?min(10,combo+1):1;comboT=30;bestCombo=max(bestCombo,combo);beacons++;score+=combo;const reward=(150+75*(combo-1))*(goldBeacon?3:1);cash+=reward;const wasGold=goldBeacon;boost=min(100,boost+24);save();chime(combo+(wasGold?2:0));toast(`${wasGold?'GOLD BEACON! ':''}+${fmtCash(reward)}${combo>1?' (×'+combo+')':''}`);newBeacon();return;}
  if(MP.hold||MP.f)return;chime();
- if(++MP.g<MP.totalGates){mark();toast(`Gate ${MP.g} of ${MP.totalGates}`);}
- else{MP.f=(performance.now()-MP.t0)/1000;checkRaceStatus();renderRaceResults();}}
+ const nowEl=(performance.now()-MP.t0)/1000;
+ MP.g++;
+ if(MP.g<MP.totalGates){
+  let extra='';
+  if(MP.mode==='circuit'&&MP.g===Math.floor(MP.totalGates/2)){
+   const lt=(performance.now()-MP.lapStartT)/1000;MP.lapStartT=performance.now();
+   if(!MP.bestLap||lt<MP.bestLap)MP.bestLap=lt;
+   extra=` · LAP 2/2 (${lt.toFixed(1)}s)`;
+  }else{
+   /* Live split delta vs fastest boat's gate pace */
+   let maxPeerG=0;for(const p of mpNet.getPeers().values())if(p.validOut&&p.out.gate>maxPeerG)maxPeerG=p.out.gate;
+   if(maxPeerG>MP.g){extra=` · ${((maxPeerG-MP.g)*3.2).toFixed(1)}s BEHIND`;}
+   else if(MP.g>maxPeerG&&mpNet.getPeers().size>0){extra=` · LEADING!`;}
+  }
+  mark();syncGateArches();toast(`Gate ${MP.g}/${MP.totalGates}${extra}`);
+ }else{
+  MP.f=nowEl;
+  const pbKey=`${MP.mode}_${MP.level}`,prev=loadRacePbs()[pbKey]||0;
+  const saved=saveRacePb(pbKey,MP.f);
+  if(saved>0){MP.isNewPb=true;MP.pbVal=saved;}else{MP.isNewPb=false;MP.pbVal=prev;}
+  checkRaceStatus();renderRaceResults();
+ }}
 function board(){
  const lv=RACE_LEVELS[clamp(MP.level|0,0,RACE_LEVELS.length-1)];
  const t=MP.f||max(0,(performance.now()-MP.t0)/1000);
- const rows=collectRaceStandings().map((r,i)=>`${r.time>0?`${i+1}. `:''}${r.self?'<b>YOU</b>':String(r.name).replace(/[<>&]/g,'').slice(0,10)} ${r.gate}/${r.total}${r.time?' · '+r.time.toFixed(1)+'s':''}`);
- return`<div class="st_h"><span class="led"></span>${lv.tag} · ${t.toFixed(1)}S</div>`+rows.join('<br>');}
+ const lapTxt=MP.mode==='circuit'?` · L${MP.g>=Math.floor(MP.totalGates/2)?2:1}/2`:MP.mode==='elim'?` · E${Math.ceil(MP.elimT)}S`:'';
+ const rows=collectRaceStandings().map((r,i)=>`${r.time>0&&r.time<900?`${i+1}. `:''}${r.self?'<b>YOU</b>':String(r.name).replace(/[<>&]/g,'').slice(0,10)} ${r.gate}/${r.total}${r.time>=900?' · OUT':r.time?' · '+r.time.toFixed(1)+'s':''}`);
+ return`<div class="st_h"><span class="led"></span>${lv.tag}${lapTxt} · ${t.toFixed(1)}S</div>`+rows.join('<br>');}
 function findRemoteIsle(x,z){
  if(footIsle&&hypot(x-footIsle.x,z-footIsle.z)<footIsle.r+32)return footIsle;
  for(const o of near)if(hypot(x-o.x,z-o.z)<o.r+32)return o;
@@ -6277,7 +6592,7 @@ function netTick(dt){
    const sc=clamp(.32+td*.014,.32,1.65);rig.tag.scale.set(2.35*sc,.44*sc,1);
   }
  }
- if(MP.on)checkRaceStatus();}
+ if(MP.on){stepRaceDirector(dt);checkRaceStatus();}}
 function savedMpName(){try{return localStorage.getItem('ow-mp-name')||'';}catch(e){return'';}}
 function saveMpName(v){try{localStorage.setItem('ow-mp-name',String(v||'').slice(0,14));}catch(e){}}
 if($('mpn'))$('mpn').value=savedMpName();
@@ -6303,21 +6618,23 @@ if($('mpcopy'))$('mpcopy').onclick=()=>{
  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(url).then(()=>toast(`Invite link copied · Room ${mpNet.getCode()}`)).catch(()=>toast(`Room code: ${mpNet.getCode()}`));
  else toast(`Room code: ${mpNet.getCode()}`);};
 $('mpx').onclick=()=>{mpNet.leave();endRace(true);Object.assign(MP,{host:false,code:''});showMp();};
-function hostLaunchRace(lv=mpSelLevel){
+function hostLaunchRace(lv=mpSelLevel,mode=mpSelMode){
  if(!mpNet.isHost()||mpNet.getSummary().length<2)return;
  mpSelLevel=clamp(lv|0,0,RACE_LEVELS.length-1);
+ mpSelMode=RACE_MODES[mode]?mode:'sprint';
  const seq=(MP.seq+1)|0,go=Date.now()+4500;
- mpNet.startRace(go,mpSelLevel,seq);race(go,mpSelLevel,seq);}
+ mpNet.startRace(go,mpSelLevel,seq,mpSelMode);race(go,mpSelLevel,seq,mpSelMode);}
 function userEndRace(){
  if(mpNet.isHost()){mpNet.endRace('host');endRace(true,'Race ended — free-roam');}
  else endRace(true,'Left race — free-roam');}
-$('mps').onclick=()=>hostLaunchRace(mpSelLevel);
+$('mps').onclick=()=>hostLaunchRace(mpSelLevel,mpSelMode);
 if($('mpe'))$('mpe').onclick=userEndRace;
 if($('race_end'))$('race_end').onclick=userEndRace;
-if($('rr_again'))$('rr_again').onclick=()=>hostLaunchRace(MP.level);
-if($('rr_next'))$('rr_next').onclick=()=>hostLaunchRace((MP.level+1)%RACE_LEVELS.length);
+if($('rr_again'))$('rr_again').onclick=()=>hostLaunchRace(MP.level,MP.mode);
+if($('rr_next'))$('rr_next').onclick=()=>hostLaunchRace((MP.level+1)%RACE_LEVELS.length,MP.mode);
 if($('rr_close'))$('rr_close').onclick=userEndRace;
 if($('mplv'))$('mplv').addEventListener('click',e=>{const b=e.target.closest('button[data-lv]');if(!b)return;mpSelLevel=clamp(+b.dataset.lv|0,0,RACE_LEVELS.length-1);syncMpRaceButtons();b.blur();});
+if($('mpmode'))$('mpmode').addEventListener('click',e=>{const b=e.target.closest('button[data-mode]');if(!b)return;mpSelMode=b.dataset.mode;syncMpRaceButtons();b.blur();});
 $('mp').addEventListener('click',e=>{if(e.target.tagName==='BUTTON')e.target.blur();});
 try{const rm=new URLSearchParams(location.search).get('room');if(rm&&/^[A-Za-z0-9]{5}$/.test(rm)&&$('mpi')&&$('mpp')){$('mpi').value=rm.toUpperCase();$('mpp').hidden=false;say('Click Join to enter room '+rm.toUpperCase());}}catch(_){}
 
@@ -7233,6 +7550,17 @@ function coastPath(c,o,toXY,steps,pad=0){
 function drawRaceRoute(c,toXY,dpr,showNums){
  if(!MP.on||!MP.gates||!MP.gates.length)return;
  c.save();
+ /* Draw live tsunami crest line sweeping across the map! */
+ const tw=U.uTsunami.value;
+ if(tw.w>.5){
+  const px=-tw.y,pz=tw.x,cx0=tw.x*tw.z,cz0=tw.y*tw.z;
+  const[a1,b1]=toXY(cx0+px*2400,cz0+pz*2400),[a2,b2]=toXY(cx0-px*2400,cz0-pz*2400);
+  c.strokeStyle='rgba(70,224,255,0.88)';c.lineWidth=4.5*dpr;c.beginPath();c.moveTo(a1,b1);c.lineTo(a2,b2);c.stroke();
+  c.strokeStyle='rgba(255,255,255,0.82)';c.lineWidth=1.6*dpr;c.beginPath();c.moveTo(a1,b1);c.lineTo(a2,b2);c.stroke();
+ }
+ /* Boost rings (cyan circles) & hazards (yellow triangles) */
+ for(const rg of MP.rings){const[rx,ry]=toXY(rg.x,rg.z);c.strokeStyle='#36e6ff';c.lineWidth=1.6*dpr;c.beginPath();c.arc(rx,ry,3.2*dpr,0,2*PI);c.stroke();}
+ for(const hz of MP.hazards){const[hx,hy]=toXY(hz.x,hz.z);c.fillStyle='#ffd230';c.beginPath();c.moveTo(hx,hy-3*dpr);c.lineTo(hx+2.8*dpr,hy+2.5*dpr);c.lineTo(hx-2.8*dpr,hy+2.5*dpr);c.closePath();c.fill();}
  c.strokeStyle='rgba(255,140,28,0.82)';c.lineWidth=1.8*dpr;c.setLineDash([5*dpr,4*dpr]);
  c.beginPath();
  const sx=onFoot?footPos.x:S.x,sz=onFoot?footPos.z:S.z;
@@ -7319,7 +7647,7 @@ function drawFullMap(){
  const toM=(wx,wz)=>[cx-(wx-rpx)*sc,cy-(wz-rpz)*sc];
  const dark=document.documentElement.dataset.theme==='dark';
  if($('map_rng'))$('map_rng').textContent=mapRange>=1000?(mapRange/1000).toFixed(1)+' KM':mapRange+' M';
- if($('map_eye'))$('map_eye').textContent=MP.on?`RACE CHART · ${RACE_LEVELS[clamp(MP.level|0,0,3)].tag} · ISLANDS OFF-LIMITS`:'NAUTICAL CHART · NORTH UP';
+ if($('map_eye'))$('map_eye').textContent=MP.on?`RACE CHART · ${RACE_LEVELS[clamp(MP.level|0,0,RACE_LEVELS.length-1)].tag} · ISLANDS OFF-LIMITS`:'NAUTICAL CHART · NORTH UP';
  if($('map_title'))$('map_title').textContent=onFoot&&footIsle?footIsle.name:'Solis Archipelago';
  c.clearRect(0,0,pw,ph);
  c.fillStyle=dark?'#0c1a25':'#cfe5ee';c.fillRect(0,0,pw,ph);

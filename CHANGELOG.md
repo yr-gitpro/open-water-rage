@@ -4,8 +4,23 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
+## 2026-12-25 — Exciting race overhaul: 3D gates, rings, hazards, ramps, drafting, 4 formats, dynamic weather, tsunamis & L5 Impossible (PR #27)
+- **Branch:** `feat/race-tsunami-impossible-modes` (auto-merged to `main`)
+- **What changed:**
+  - `src/shaders/ocean.js`: Added `uniform vec4 uTsunami` (`dirX, dirZ, crestPos, height`) with asymmetric steep breaking-front wave displacement (`tsuH`/`tsuSlope`), shore attenuation, vertex varying `vTsu`, and white breaking-foam crest rendering (`tsuCrest`). Zero cost in free-roam (`uTsunami.w == 0` early-outs).
+  - `src/engine/multiplayer.js`: Extended `startRace(goTs, level, seq, mode)` / `raceGo` / `onRaceStart` to sync race format (`sprint`, `circuit`, `beacon`, `elim`) across all players.
+  - `src/game/openWater.js`, `index.html`, `src/styles/hud.css`:
+    - **5 levels including `L5 IMPOSS · Tsunami Zone`:** `L3 Hard` triggers a mid-race tsunami, `L4 Pro` fires periodic multi-tsunamis, and **`L5 Impossible`** spawns continuous `10.8 m` tsunami walls every `14 s` (each wave re-centers ahead of/near racing boats), `$3,000` win prize / `$800` finish.
+    - **Mid-race dynamic weather & lightning:** Progressive wave/wind gusts on `L2–L5`, smooth sunset→storm sky shift mid-race (auto-restored when returning to free-roam), and synced lightning flashes on `L4`/`L5`.
+    - **3D course spectacle & interactivity:** Twin orange gate arches + checkered finish arch + faint next-gate preview, seeded floating cyan boost rings (`+34%` boost + burst speed), yellow/red hazard buoys (slow + splash), and course wave-jump ramps along straightaways (cached shared geometries/materials, cleanly disposed on race exit or host leave).
+    - **4 race formats:** `Sprint`, `Circuit` (2 laps fitting 4-bit `gate`), `Beacon` (5 wide shifting gates), and `Elim` (22 s last-place knockout, cleanly tagged `OUT` so eliminated racers never outrank active finishers).
+    - **Race feel & competitive hooks:** Wake slipstream drafting (`+12%` speed + `+14/s` boost regen), gate split deltas, wrong-way warning pill, 10 s finish countdown after 1st settles, session win crowns (`👑`), `localStorage` personal best times (`ow-race-pbs` + `#rr_pb`), and live map overlays (boost rings, hazard triangles, sweeping cyan/white tsunami crest line).
+    - **Safety fixes:** Removed a duplicate `mpSelLevel`/`mpSelMode` declaration, cleared race objects/tsunami state on `onHostLeft`, fixed `#map_eye` level index clamp for `L5 IMPOSS`, and made `L4`/`L5` lightning restore cleanly on lag spikes.
+- **Why:** Makes multiplayer races genuinely exciting, dynamic, and replayable across modes, live weather shifts, and escalating tsunami hazards culminating in an Impossible tsunami-only gauntlet.
+
 ## 2026-12-25 — Race island exclusion barrier & interactive nautical chart map (PR #26)
-- **Branch:** `feat/race-island-barrier-and-map` (auto-merged to `main`)
+- **Commit:** `669afc3` (merged from `feat/race-island-barrier-and-map`)
+- **Branch:** `main`
 - **What changed:**
   - `src/game/openWater.js`:
     - **Race island keep-out barrier (`RACE_PAD = 9.5 m`):** During `MP.on`, boats smoothly deflect tangentially around islands in open water — zero beaching, zero hull damage (`damageHull` returns `false`), zero Captain ejection, and `enterFoot()` is blocked. `race()` starts every boat undamaged (`hullHp = 100`). Expanded `course()` clearance to `o.r * 1.32 + 34` so gates always spawn in open water.
