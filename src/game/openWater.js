@@ -2372,7 +2372,7 @@ function loadSave(){
 try{best=+localStorage.getItem('ow-air')||0;}catch(e){}
 /* island exploration, exact collision, human gait, land-anywhere & boat whistle */
  let onFoot=false,footIsle=null,footYaw=0,footYawV=0,turnLean=0,slopeLean=0,footVy=0,footVx=0,footVz=0,stepDist=0,footAir=false,footCamYaw=0,footCamPitch=.28,footCamMode=0,footEyePitch=.05,walkPh=0,walkSpd=0,walkW=0,sprintW=0,landCrouch=0,shopOpen=null,activePrompt=null,boatAuto=null,partnerAutoT=-1;
- const camLag=V3(0,0,0);let camLagInit=false;
+ const camLag=V3(0,0,0);let camLagInit=false,footLookY=0,footLookInit=false;
  let idleLookYaw=0,idleLookTgt=0,idleLookTimer=2.5,idleSwayPh=0;
  /* Drink carrying & sipping + shoreline beach chair resting state */
  let heldDrink=null,sipT=0,sipCooldown=0,drinkBoostMul=1.18,drinkJumpAdd=0;
@@ -4191,7 +4191,7 @@ function enterFoot(o,keepBoat){if(typeof resetEnvFoot==='function'){resetEnvFoot
 function exitFoot(quiet){if(typeof resetEnvFoot==='function'){resetEnvFoot(0);resetEnvFoot(1);}
  if(!onFoot)return;
  closeShop();if(boatAuto){boatAuto=null;resetPassengerSeat();}ropeTied=false;returnHelperToBoat(true);crashFallT=0;crashAir=false;
- capBoard.state='none';capBoard.t=0;capBoard.step=0;capBoard.approachT=0;jump.state='none';jump.t=0;jump.airT=0;jump.landT=0;rest.state='none';rest.spot=null;rest.camMode='orbit';footCamMode=0;partnerAutoT=-1;setCapFirstPersonHidden(false);sipT=0;drinkAnchor.visible=false;camLagInit=false;
+ capBoard.state='none';capBoard.t=0;capBoard.step=0;capBoard.approachT=0;jump.state='none';jump.t=0;jump.airT=0;jump.landT=0;rest.state='none';rest.spot=null;rest.camMode='orbit';footCamMode=0;partnerAutoT=-1;setCapFirstPersonHidden(false);sipT=0;drinkAnchor.visible=false;camLagInit=false;footLookInit=false;
  removeActiveBike();
  onFoot=false;footVx=0;footVz=0;footYawV=0;turnLean=0;slopeLean=0;stepDist=0;
  if(loungeAmb.musicEnabled){loungeAmb.setMusicEnabled(false,AC,MG);if(radioPausedForChill){radioPausedForChill=false;if(radIdx>0&&started&&!paused&&!document.hidden)connectStream(false);}}
@@ -6482,16 +6482,20 @@ function loop(now){
     look.set(focX,lookY,focZ);
    }
   }else if(footCamMode===1&&capBoard.state==='none'&&crashFallT<=0){
+   if(!footLookInit||abs(footPos.y-footLookY)>2.5){footLookY=footPos.y;footLookInit=true;}
+   else footLookY+=(footPos.y-footLookY)*(1-exp(-(footAir?18:11)*dt));
    const moveF=bike.riding?clamp(abs(bike.speed)/7,0,1):clamp(walkSpd/4.5,0,1.25)*(footAir?0:1);
-   const bobY=bike.riding?(sin(bike.crankAng*2)*.018*moveF+bike.standClimb*.09-bike.stopBlend*.08):(sin(walkPh*2)*.036*moveF - landCrouch*.16);
-   const bobX=bike.riding?(sin(bike.crankAng)*.022*bike.standClimb):(cos(walkPh)*.018*moveF);
+   const bobY=bike.riding?(sin(bike.crankAng*2)*.010*moveF+bike.standClimb*.06-bike.stopBlend*.06):(sin(walkPh*2)*.012*moveF - landCrouch*.09);
+   const bobX=bike.riding?(sin(bike.crankAng)*.012*bike.standClimb):(cos(walkPh)*.006*moveF);
    const ex=footPos.x+sin(footCamYaw)*(bike.riding?.06:.09)+cos(footCamYaw)*bobX;
-   const ey=footPos.y+(bike.riding?1.64:1.60)+bobY;
+   const ey=footLookY+(bike.riding?1.64:1.60)+bobY;
    const ez=footPos.z+cos(footCamYaw)*(bike.riding?.06:.09)-sin(footCamYaw)*bobX;
    cam.position.set(ex,ey,ez);
-   if(pullShake>.01){cam.position.x+=(random()-.5)*pullShake*.08;cam.position.y+=(random()-.5)*pullShake*.08;}
+   if(pullShake>.01){cam.position.x+=(random()-.5)*pullShake*.025;cam.position.y+=(random()-.5)*pullShake*.025;}
    look.set(ex+sin(footCamYaw)*cos(footEyePitch)*10,ey+sin(footEyePitch)*10,ez+cos(footCamYaw)*cos(footEyePitch)*10);
   }else{
+   if(!footLookInit||abs(footPos.y-footLookY)>2.5){footLookY=footPos.y;footLookInit=true;}
+   else footLookY+=(footPos.y-footLookY)*(1-exp(-(footAir?18:9.5)*dt));
    const _roofHit=(px,pz,pad=0)=>{
     if(!footIsle||!footIsle.roofs)return null;
     for(const rf of footIsle.roofs){
@@ -6503,12 +6507,12 @@ function loop(now){
    const baseD=footCamMode===2?8.2:fd;
    let cd=playerRoof?2.95:baseD,cel=playerRoof?min(el,.07):(footCamMode===2?max(.22,el):el);
    const pStr=ropeTied?(men[0].pullStrain||0)*(men[0].haulBlend||0):0;
-   const camHeave=pStr*pullHeave*.07;
+   const camHeave=pStr*pullHeave*.03;
    const moveF=clamp(walkSpd/4.0,0,1)*(footAir?0:1);
-   const bobY=sin(walkPh*2)*.032*moveF;
-   const bobX=cos(walkPh)*.020*moveF;
+   const bobY=sin(walkPh*2)*.007*moveF;
+   const bobX=cos(walkPh)*.004*moveF;
    let tx=footPos.x-sin(footCamYaw)*cos(cel)*cd+cos(footCamYaw)*bobX;
-   let ty=footPos.y+1.58+sin(cel)*cd-camHeave+bobY;
+   let ty=footLookY+1.58+sin(cel)*cd-camHeave+bobY;
    let tz=footPos.z-cos(footCamYaw)*cos(cel)*cd-sin(footCamYaw)*bobX;
    const camRoof=playerRoof||_roofHit(tx,tz,1.15);
    if(camRoof){
@@ -6516,19 +6520,19 @@ function loop(now){
      cd=min(cd,3.2);cel=min(cel,.08);
      tx=footPos.x-sin(footCamYaw)*cos(cel)*cd+cos(footCamYaw)*bobX;
      tz=footPos.z-cos(footCamYaw)*cos(cel)*cd-sin(footCamYaw)*bobX;
-     ty=footPos.y+1.56+sin(cel)*cd-camHeave+bobY;
+     ty=footLookY+1.56+sin(cel)*cd-camHeave+bobY;
     }
     ty=min(ty,camRoof.ceilY-.36);
    }
    if(!camLagInit){camLag.set(tx,ty,tz);camLagInit=true;}
-   const lagK=1-exp(-12.5*dt);
+   const lagK=1-exp(-10.0*dt);
    camLag.x+=(tx-camLag.x)*lagK;camLag.y+=(ty-camLag.y)*lagK;camLag.z+=(tz-camLag.z)*lagK;
    if(camRoof)camLag.y=min(camLag.y,camRoof.ceilY-.30);
    cam.position.copy(camLag);
    let low=wave(cam.position.x,cam.position.z)+.9;if(footIsle)low=max(low,footGround(footIsle,cam.position.x,cam.position.z)+.65);
-   cam.position.y=max(cam.position.y,low);
-   if(pullShake>.01){cam.position.x+=(random()-.5)*pullShake*.14;cam.position.y+=(random()-.5)*pullShake*.14;}
-   look.set(footPos.x,footPos.y+1.40-pStr*.16+bobY*.35,footPos.z);}
+   if(cam.position.y<low)cam.position.y+=(low-cam.position.y)*min(1,dt*14);
+   if(pullShake>.01){cam.position.x+=(random()-.5)*pullShake*.04;cam.position.y+=(random()-.5)*pullShake*.04;}
+   look.set(footPos.x,footLookY+1.40-pStr*.10,footPos.z);}
   cam.up.set(0,1,0);cam.lookAt(look);
   const tgtFov=rest.state!=='none'?(rest.camMode==='eye'?68:58):(footCamMode===1?(68+clamp(walkSpd-3.8,0,3.2)*2.2):60)-(ropeTied?(men[0].pullStrain||0)*(men[0].haulBlend||0)*2.8:0);
   cam.fov+=(tgtFov-cam.fov)*min(1,dt*4.5);cam.updateProjectionMatrix();

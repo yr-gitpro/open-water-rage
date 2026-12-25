@@ -4,8 +4,18 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
+## 2026-12-25 — Smooth walking camera & eliminate screen vibration (PR #14)
+- **Branch:** `fix/smooth-walking-camera-bob` (auto-merged to `main`)
+- **What changed:**
+  - `src/game/openWater.js`:
+    - Added damped vertical camera-target tracking (`footLookY`, reset cleanly on `exitFoot`) so micro-bumps from `sandMesh` ripples, footprint craters, and rock slopes no longer snap `look.y` or camera pitch every step (remains snappy during jumps/airtime).
+    - Dialed down excessive walking head-bob (~3–5× calmer): third-person `bobY` `0.032 → 0.007`, `bobX` `0.020 → 0.004`, removed `bobY` from `look.y` so the horizon stays rock-solid; first-person `bobY` `0.036 → 0.012`, `bobX` `0.018 → 0.006`, softer `landCrouch` dip (`0.16 → 0.09`).
+    - Softened `camLag` (`12.5 → 10.0`), ground clamp lift, rope `camHeave` (`0.07 → 0.03`), and `pullShake` (`0.14 → 0.04` third-person, `0.08 → 0.025` first-person).
+- **Why:** Walking vibrated the whole screen on every stride (strong sinusoidal bob on both camera and look target + unsmoothed `footPos.y` tracking across sand depressions), making walking feel heavy and muddy.
+
 ## 2026-12-25 — Instant leave/host-close sync & realistic boat-to-boat collision physics (PR #13)
-- **Branch:** `feat/mp-leave-host-close-boat-collisions` (auto-merged to `main`)
+- **Commit:** `e06e67a` (merged from `feat/mp-leave-host-close-boat-collisions`)
+- **Branch:** `main`
 - **What changed:**
   - `src/engine/multiplayer.js`:
     - Added explicit reliable **`bye`** broadcast before deferred `90 ms` socket teardown so leaving, refreshing, or closing a tab (`pagehide` / `beforeunload`) updates the host and remaining players immediately instead of waiting for WebRTC timeout.
