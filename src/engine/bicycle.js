@@ -423,7 +423,7 @@ export function createBicycleKit({ T, M, PM, glow, lin, V3, U, oakDarkM, teakPro
       polygonOffsetFactor: -4,
       polygonOffsetUnits: -4,
       vertexShader: `attribute float aFade,aWet,aStyle;
-        varying vec2 vUv;varying vec3 vT,vB,vN;varying float vFade,vWet,vStyle;
+        varying vec2 vUv,vWP;varying vec3 vT,vB,vN;varying float vFade,vWet,vStyle;
         void main(){
           vUv=uv;vFade=aFade;vWet=aWet;vStyle=aStyle;
           mat3 m3=mat3(instanceMatrix);
@@ -431,24 +431,71 @@ export function createBicycleKit({ T, M, PM, glow, lin, V3, U, oakDarkM, teakPro
           vB=normalize(m3*vec3(0.,0.,1.));
           vN=normalize(m3*vec3(0.,1.,0.));
           vec4 wp=instanceMatrix*vec4(position,1.);
+          vWP=wp.xz;
           gl_Position=projectionMatrix*viewMatrix*wp;
         }`,
       fragmentShader: `uniform vec3 uSun,uSunC,uHor,uZen;uniform float uNt;
-        varying vec2 vUv;varying vec3 vT,vB,vN;varying float vFade,vWet,vStyle;
+        varying vec2 vUv,vWP;varying vec3 vT,vB,vN;varying float vFade,vWet,vStyle;
         void main(){
           if(vFade<=.01)discard;
-          // Cross-section profile: depressed central tire groove + softly heaped outer sand lips!
           float ax=abs(vUv.x-.5)*2.;
+          vec3 L=normalize(uSun);
+          float flatNdL=max(dot(normalize(vN),L),0.);
+          vec3 amb=mix(uHor,uZen,.35)*.45;
+
+          if(vStyle>2.5){
+            // Full-beam deep-V fiberglass boat hull drag trough (zero tire ribs, cross-bars, or NaN pow!)
+            // Smears flat & obliterates beach wind-ripples across the hull bottom with heaped outer sand berms.
+            float endFade=smoothstep(0.,.18,vUv.y)*smoothstep(1.,.82,vUv.y);
+            float hullBed=1.-smoothstep(.58,.80,ax);
+            float tK=ax/.15;
+            float keel=exp(-tK*tK);
+            float tS1=(ax-.34)/.042,tS2=(ax-.58)/.048;
+            float strakes=exp(-tS1*tS1)*.24+exp(-tS2*tS2)*.30;
+            float tB=(ax-.81)/.10;
+            float berm=exp(-tB*tB);
+            float edgeMask=1.-smoothstep(.86,1.,ax);
+            float aMask=max(hullBed*.97,berm*.86)*edgeMask*endFade*vFade;
+            if(aMask<.02)discard;
+
+            // Analytic cross-section slope (-dh/dx) so one bank catches warm sunlight & the other shadows!
+            float sgn=vUv.x>=.5?1.:-1.;
+            float dKeel=keel*(ax/.0225)*.048;
+            float dBed=smoothstep(.56,.78,ax)*(1.-smoothstep(.78,.86,ax))*.42;
+            float dBerm=-berm*((ax-.81)/.010)*.026;
+            float dStr=-(exp(-tS1*tS1)*(ax-.34)/.0018*.0006+exp(-tS2*tS2)*(ax-.58)/.0023*.0008);
+            float nx=-sgn*(dKeel+dBed+dBerm+dStr);
+            vec3 N=normalize(vT*clamp(nx,-1.2,1.2)+vN);
+            float NdL=max(dot(N,L),0.);
+            float relief=clamp((NdL+.08)/(flatNdL+.16),.48,1.40);
+
+            float grain=fract(sin(dot(floor(vWP*48.),vec2(12.9898,78.233)))*43758.5453)-.5;
+            float scrape=sin(ax*26.)*.022*hullBed;
+            vec3 baseDry=vec3(.80,.64,.34);
+            vec3 baseWet=vec3(.29,.20,.10);
+            vec3 sandCol=mix(baseDry,baseWet,vWet)*(1.+grain*.055+scrape);
+            vec3 col=sandCol*(amb+uSunC*(.30+.70*flatNdL))*relief;
+            // Damp packed darkening strongest along the deep V-keel & chine glides; sunlit highlight on berms
+            col*=1.-keel*.25-hullBed*.08-strakes*.12;
+            col+=berm*uSunC*(.10+.15*NdL)*(1.-uNt*.72)*(1.-vWet*.45);
+            vec3 V=normalize(vec3(0.,1.,.3));
+            col+=uSunC*pow(max(dot(N,normalize(L+V)),0.),24.)*(vWet*.36+keel*.12*vWet)*(1.-uNt*.8);
+
+            gl_FragColor=vec4(col,clamp(aMask,0.,.97));
+            return;
+          }
+
+          // Bicycle tire tracks: depressed central tire groove + softly heaped outer sand lips!
           float endFade=smoothstep(0.,.14,vUv.y)*smoothstep(1.,.86,vUv.y);
           float groove=1.-smoothstep(.35,.78,ax);
           float rim=exp(-pow((ax-.80)/.14,2.));
           float edgeMask=1.-smoothstep(.76,1.,ax);
           if(edgeMask*endFade<.02)discard;
 
-          // Authentic tire tread micro-pattern (chevron knobby vs coastal ribbed vs skid drag!)
+          // Authentic tire tread micro-pattern (chevron knobby vs coastal ribbed vs smooth skid drag!)
           float tread=0.;
           if(vStyle>1.5){
-            // Rear-wheel skid furrow: deep continuous dragged trough with longitudinal striations
+            // Rear-wheel skid furrow: smooth continuous dragged trough with subtle longitudinal striations
             tread=.78+.22*sin(vUv.x*32.);
           }else if(vStyle>.5){
             // Knobby 4" fat-tire chevron tread pattern
@@ -460,19 +507,17 @@ export function createBicycleKit({ T, M, PM, glow, lin, V3, U, oakDarkM, teakPro
             tread=.48+.52*smoothstep(-.15,.6,rib);
           }
 
-          float depth=groove*(.45+.55*tread)*(vStyle>1.5?1.28:1.0);
-          // Compute procedural tangent-space normal for crisp sunlight & shadow inside the groove!
+          float depth=groove*(.45+.55*tread)*(vStyle>1.5?1.22:1.0);
+          // Compute procedural tangent-space normal (zero cross-stripes on continuous skid drags!)
           float nx=(vUv.x-.5)*2.*(groove*1.4-rim*1.1);
-          float ny=cos(vUv.y*28.)*.35*groove;
+          float ny=vStyle>1.5?0.:cos(vUv.y*28.)*.35*groove;
           vec3 N=normalize(vT*nx+vB*ny+vN);
-          vec3 L=normalize(uSun);
-          float NdL=max(dot(N,L),0.),flatNdL=max(dot(normalize(vN),L),0.);
+          float NdL=max(dot(N,L),0.);
           float relief=clamp((NdL+.06)/(flatNdL+.16),.28,1.58);
 
           vec3 baseDry=vec3(.76,.58,.35);
           vec3 baseWet=vec3(.32,.23,.14);
           vec3 sandCol=mix(baseDry,baseWet,vWet);
-          vec3 amb=mix(uHor,uZen,.35)*.45;
           vec3 col=sandCol*(amb+uSunC*(.34+.68*flatNdL))*relief;
           col*=1.-depth*.46;
           col+=rim*uSunC*(.14+.16*NdL)*(1.-uNt*.7)*(1.-vWet*.45);
