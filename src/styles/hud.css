@@ -207,9 +207,21 @@ canvas{display:block}
 #mpwho .mprtt{color:var(--muted);font-size:8.5px;margin-left:4px}
 #mpm{margin-top:4px;color:var(--accent);font-size:9px;min-height:12px;line-height:1.4}
 #mpp{background:var(--card);border:1px solid var(--line-strong);padding:10px;border-radius:14px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 8px 24px rgba(0,0,0,.18)}#mpcode{font-size:17px;letter-spacing:.2em;user-select:all;-webkit-user-select:all;color:var(--accent)}
-#mplv{display:flex;flex-wrap:wrap;gap:2px;margin:4px 0}
-#mplv button{padding:4px 7px;font-size:8.5px;margin:0}
+#mplv,#mpmode{display:flex;flex-wrap:wrap;gap:2px;margin:4px 0}
+#mplv button,#mpmode button{padding:4px 7px;font-size:8.5px;margin:0}
 #mplv button.act{background:var(--accent);border-color:var(--accent);color:#fff}
+#mplv button.imp{border-color:#d92828;color:#e04040}
+#mplv button.imp.act{background:#c81e1e;border-color:#ff4c4c;color:#fff}
+#mpmode button.act{background:#1aa3a3;border-color:#1aa3a3;color:#fff}
+#race_alerts{position:fixed;z-index:7;top:calc(12% + 26px);left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:5px;pointer-events:none;font:700 10.5px var(--mono);letter-spacing:.1em;text-transform:uppercase}
+#race_alerts[hidden]{display:none}
+#race_alerts>div{padding:5px 13px;border-radius:999px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 4px 16px rgba(0,0,0,.32)}
+#ra_tsu{background:rgba(12,118,162,.92);border:1px solid #7fe7ff;color:#fff;animation:raPulse .7s ease-in-out infinite alternate}
+#ra_ww{background:rgba(204,34,26,.92);border:1px solid #ff8c78;color:#fff;animation:raPulse .55s ease-in-out infinite alternate}
+#ra_draft{background:rgba(232,148,14,.90);border:1px solid #ffe08a;color:#141413}
+#ra_fin{background:rgba(20,20,22,.88);border:1px solid var(--accent);color:#fff}
+@keyframes raPulse{from{transform:scale(1);opacity:.92}to{transform:scale(1.06);opacity:1}}
+#rr_pb{display:inline-block;margin:-6px 0 10px;padding:3px 10px;border-radius:999px;background:rgba(24,169,87,.18);border:1px solid #18a957;color:#18a957;font-size:9px;letter-spacing:.1em;text-transform:uppercase}
 #mp #mpe{border-color:#d93829;color:#d93829}
 #bar button:disabled,#race_end.locked{opacity:.42;cursor:not-allowed}
 #race_end{position:fixed;z-index:5;left:122px;top:calc(108px + env(safe-area-inset-top,0px));font:600 9.5px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:#fff;background:rgba(196,48,34,.90);border:1px solid rgba(255,255,255,.28);border-radius:999px;padding:6px 11px;cursor:pointer;backdrop-filter:blur(8px)}
