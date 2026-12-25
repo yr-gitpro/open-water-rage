@@ -291,6 +291,7 @@ function person(x,shirt,pants,drive,sm){
   makeSneaker(g,ft.x,ft.z+.02,s*-.08);}
  return{g,hd};}
 const procMen=[person(-.46,navyC,khaki,true,skinM),person(.46,polo,chinosD,false,skinM2)];
+procMen.forEach(p=>{p.g.userData._isProcCrew=true;});
 const men=procMen.map(p=>({g:p.g,hd:p.hd,sp:null,baseHdQ:p.hd.quaternion.clone(),baseSpQ:null,mixer:null,isGLB:false,by:0}));
 let drv=men[0].g,glbPickIdx=0;
 /* optional realistic rigged .glb crew loader (Mixamo / Ready Player Me / Blender / VRM) */
@@ -5557,8 +5558,10 @@ const clear=(x,z)=>{const ci=floor(x/CELL),cj=floor(z/CELL);for(let i=ci-1;i<=ci
 function course(code){const r=rng([...code].reduce((a,c)=>a*31+c.charCodeAt(0)|0,7)),g=[];let x=0,z=0,h=0;
  for(let n=0;n<6;n++)for(let i=0;i<60;i++){const a=h+(r()-.5)*(i<30?1.5:4),d=170+r()*90,nx=x+sin(a)*d,nz=z+cos(a)*d;if(clear(nx,nz)||i===59){x=nx;z=nz;h=a;g.push([x,z]);break;}}
  return g;}
-/* Clean lightweight boat shell template captured BEFORE async GLB crew loads (zero SkinnedMesh bloat!) */
-const ghost=boat.clone();ghost.visible=false;scene.add(ghost);
+/* Clean lightweight boat shell template captured BEFORE async GLB crew loads — strip dummy procMen crew! */
+const ghost=boat.clone();ghost.visible=false;
+ghost.children.filter(c=>c.userData&&c.userData._isProcCrew).forEach(c=>ghost.remove(c));
+scene.add(ghost);
 const _rPaintCache=new Map();
 const _rSkinM=PM('#d9ad87',.72,0),_rHatM=M('#2d2520',.82,0),_rPantM=M('#2c323b',.88,0),_rDarkM=M('#1d2024',.6,.35);
 function getRemotePaint(colHex){let m=_rPaintCache.get(colHex);if(!m){m=PM(colHex,.25,.2);_rPaintCache.set(colHex,m);}return m;}
@@ -5903,8 +5906,22 @@ function netTick(dt){
    rig.mixer=mx;rig.acts=acts;
   }
   const rOnFoot=(q.flags&FLAG_ON_FOOT)!==0,dCap=hypot(q.px-refX,q.pz-refZ);
-  rig.cap.visible=rOnFoot&&dCap<220;
-  if(rig.cap.visible){
+  const showSeatedBoatCap=!rOnFoot&&dBoat<220&&rig.isGLB&&rig.boneWrap&&men[0].seatedQuats&&men[0].seatedRawPos&&rig.boneWrap.standBones.length===men[0].seatedQuats.length;
+  rig.cap.visible=(rOnFoot&&dCap<220)||showSeatedBoatCap;
+  if(showSeatedBoatCap){
+   /* Show the real high-poly remote Captain GLB seated at the helm (boat stays empty when friend is ashore!) */
+   const bw=rig.boneWrap;
+   if(rig.acts)for(const k in rig.acts)rig.acts[k].setEffectiveWeight(0);
+   if(rig.bikeRig)rig.bikeRig.root.visible=false;
+   if(rig.drinkAnchor)rig.drinkAnchor.visible=false;
+   rig.sipAnim=0;rig.trkInit=false;rig.fpInit=false;
+   rig.cap.position.copy(rig.boat.position);
+   rig.cap.quaternion.copy(rig.boat.quaternion);
+   rig.glbHolder.position.set(-.46,0,0);
+   rig.glb.position.copy(men[0].seatedRawPos);
+   rig.glb.rotation.set(0,0,0);
+   bw.standBones.forEach((bn,i)=>bn.quaternion.copy(men[0].seatedQuats[i]));
+  }else if(rig.cap.visible){
    rig.cap.position.set(q.px,q.py,q.pz);
    rig.cap.rotation.set(0,q.pyaw,0);
    const isBike=(q.flags&FLAG_BIKE)!==0,isSwim=(q.flags&FLAG_SWIM)!==0,isRest=(q.flags&FLAG_REST)!==0,isAir=(q.flags&FLAG_AIR)!==0,sp=q.pspd;
