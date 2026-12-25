@@ -21,16 +21,18 @@ const NPC_GLB_URLS = {
 const ARCHETYPES = {
   boatyard: {
     glbKey: 'male',
-    targetH: 1.78,
-    build: [1.06, 0.98, 1.06],
-    skinHex: '#b87f5a',
-    shirtHex: '#1f3f52',
-    apronHex: '#5e3c23',
+    targetH: 1.81,
+    build: [1.06, 1.00, 1.05],
+    skinHex: '#c48d68',
+    skinTint: '#f2dfd0',
+    shirtHex: '#2f5d8c',
+    apronHex: '#2d333b',
     pantsHex: '#2a323b',
     hairHex: '#221a14',
-    hat: 'cap',
-    hatHex: '#162530',
-    clothTint: '#7da8be',
+    hairTint: '#3b2e26',
+    hat: 'none',
+    hatHex: null,
+    clothTint: '#2f6aa3',
     personality: 'mechanic',
   },
   cafe: {
@@ -38,10 +40,12 @@ const ARCHETYPES = {
     targetH: 1.67,
     build: [0.92, 0.94, 0.92],
     skinHex: '#c98e64',
+    skinTint: '#f8ede4',
     shirtHex: '#efe5d4',
     apronHex: '#bf4b30',
     pantsHex: '#3c352e',
     hairHex: '#1c1411',
+    hairTint: null,
     hat: 'none',
     hatHex: null,
     clothTint: '#f0ccb0',
@@ -49,30 +53,34 @@ const ARCHETYPES = {
   },
   bike: {
     glbKey: 'male',
-    targetH: 1.76,
-    build: [0.98, 0.99, 0.98],
-    skinHex: '#c48a62',
-    shirtHex: '#2e5d4b',
-    apronHex: '#2f363d',
+    targetH: 1.72,
+    build: [0.94, 0.96, 0.94],
+    skinHex: '#d49d76',
+    skinTint: '#ffeedf',
+    shirtHex: '#c24628',
+    apronHex: null,
     pantsHex: '#353a42',
-    hairHex: '#2b2016',
-    hat: 'cap',
-    hatHex: '#b84224',
-    clothTint: '#9ac4a8',
+    hairHex: '#5a3b24',
+    hairTint: '#8a5d3b',
+    hat: 'none',
+    hatHex: null,
+    clothTint: '#d85532',
     personality: 'mechanic',
   },
   pier: {
     glbKey: 'male',
-    targetH: 1.75,
-    build: [0.96, 0.98, 0.95],
+    targetH: 1.76,
+    build: [0.97, 0.98, 0.96],
     skinHex: '#a87450',
-    shirtHex: '#2d6a6c',
+    skinTint: '#dfc0a4',
+    shirtHex: '#22736d',
     apronHex: null,
     pantsHex: '#8d7a58',
-    hairHex: '#9aa0a6',
+    hairHex: '#c5ccd2',
+    hairTint: '#d8dee4',
     hat: 'straw',
     hatHex: '#c9a66b',
-    clothTint: '#9ac6be',
+    clothTint: '#28857d',
     personality: 'fisher',
   },
 };
@@ -265,9 +273,9 @@ export function createNPCManager({
       props.lime = lime;
       props.steamPos = new THREE.Vector3(-0.42, 1.24, 0.98);
     } else if (role === 'boatyard' || role === 'bike') {
-      // Brass marine impeller / valve assembly being tightened right on the Boatyard counter!
+      // Brass marine impeller / valve assembly being tightened right under the mechanic's wrench!
       const part = new THREE.Group();
-      part.position.set(0.0, 1.12, 0.72);
+      part.position.set(-0.04, 1.13, 0.60);
       addM(new THREE.CylinderGeometry(0.085, 0.095, 0.07, 14), brassPropM, 0, 0.035, 0, part);
       addM(new THREE.CylinderGeometry(0.038, 0.038, 0.12, 10), chrome, 0, 0.08, 0, part);
       for (let i = 0; i < 4; i++) {
@@ -397,10 +405,12 @@ export function createNPCManager({
       const box = new THREE.Box3().setFromObject(clone);
       clone.position.y = -box.min.y;
 
-      // Apply subtle role + per-island outfit tint so harbors don't look like identical clones!
+      // Distinct role outfit recolor (luminance-preserving so folds/stitching stay crisp while navy/crimson/teal uniforms read completely distinct!)
       const tint = lin(ar.clothTint);
       const hv = npc.variant || 0;
-      tint.offsetHSL((hv - 0.5) * 0.06, (hv - 0.5) * 0.08, (hv - 0.5) * 0.10);
+      tint.offsetHSL((hv - 0.5) * 0.04, (hv - 0.5) * 0.06, (hv - 0.5) * 0.06);
+      const skinTintC = ar.skinTint ? lin(ar.skinTint) : null;
+      const hairTintC = ar.hairTint ? lin(ar.hairTint) : null;
       const glbMeshes = [];
       clone.traverse((o) => {
         if (!o.isMesh) return;
@@ -414,10 +424,37 @@ export function createNPCManager({
           if (!m) return m;
           const cm = m.clone();
           const nm = ((m.name || '') + ' ' + (o.name || '')).toLowerCase();
-          if (!/skin|head|face|eye|teeth|hair|lash|brow|tongue/.test(nm)) {
-            cm.color.multiply(tint);
+          if (/eye|teeth|tongue|lash/.test(nm)) {
+            return cm;
+          } else if (/hair|beard|brow/.test(nm)) {
+            if (hairTintC) {
+              cm.color.setRGB(1, 1, 1);
+              cm.onBeforeCompile = (sh) => {
+                sh.uniforms.uHrC = { value: hairTintC };
+                sh.fragmentShader = 'uniform vec3 uHrC;\n' + sh.fragmentShader.replace(
+                  '#include <color_fragment>',
+                  '#include <color_fragment>\nfloat hL=max(.18,dot(diffuseColor.rgb,vec3(.299,.587,.114)));diffuseColor.rgb=mix(diffuseColor.rgb,uHrC*hL*2.2,.78);'
+                );
+              };
+              cm.customProgramCacheKey = () => `npc_hair_${npc.role}`;
+            }
           } else if (/skin|head|face/.test(nm)) {
             cm.roughness = Math.max(cm.roughness || 0.55, 0.52);
+            if (skinTintC) cm.color.multiply(skinTintC);
+          } else if (/outfit_top|top|shirt|jacket|sweater|coat|torso/.test(nm) || (!/bottom|pant|shoe|boot|glass/.test(nm) && npc.role !== 'cafe')) {
+            // Desaturate base olive/dark texture before tinting so navy, crimson & sea-teal uniforms read crisp & distinct!
+            const reCol = lin(ar.shirtHex);
+            cm.color.setRGB(1, 1, 1);
+            cm.onBeforeCompile = (sh) => {
+              sh.uniforms.uUniC = { value: reCol };
+              sh.fragmentShader = 'uniform vec3 uUniC;\n' + sh.fragmentShader.replace(
+                '#include <color_fragment>',
+                '#include <color_fragment>\nfloat cL=clamp(dot(diffuseColor.rgb,vec3(.299,.587,.114))*2.05,.24,1.25);diffuseColor.rgb=mix(diffuseColor.rgb,uUniC*cL,.88);'
+              );
+            };
+            cm.customProgramCacheKey = () => `npc_uni_${npc.role}`;
+          } else {
+            cm.color.multiply(tint);
           }
           return cm;
         });
@@ -458,23 +495,16 @@ export function createNPCManager({
         }
       });
 
-      // Attach role headgear directly onto the GLB head bone for authentic look (hat for Gus, cap for Sal!)
+      // Elevated wide straw hat for pier fisherman ("Gus") — cleared well above hair curls (zero clipping cap on mechanics!)
       if (bones.hd && ar.hat === 'straw') {
         const hatG = new THREE.Group();
-        hatG.position.set(0, 0.135, -0.01);
+        hatG.position.set(0, 0.172, -0.015);
+        hatG.rotation.x = -0.08;
         const strawM = matFabric(ar.hatHex, 0.92);
-        addM(new THREE.CylinderGeometry(0.105, 0.125, 0.09, 18), strawM, 0, 0.06, 0, hatG);
-        addM(new THREE.CylinderGeometry(0.24, 0.25, 0.014, 22), strawM, 0, 0.015, 0, hatG);
-        addM(new THREE.TorusGeometry(0.126, 0.011, 6, 18), matFabric('#b83c24', 0.8), 0, 0.025, 0, hatG).rotation.x = PI / 2;
+        addM(new THREE.CylinderGeometry(0.112, 0.132, 0.095, 18), strawM, 0, 0.055, 0, hatG);
+        addM(new THREE.CylinderGeometry(0.255, 0.265, 0.014, 22), strawM, 0, 0.012, 0, hatG);
+        addM(new THREE.TorusGeometry(0.133, 0.011, 6, 18), matFabric('#b83c24', 0.8), 0, 0.024, 0, hatG).rotation.x = PI / 2;
         bones.hd.add(hatG);
-      } else if (bones.hd && ar.hat === 'cap') {
-        const capG = new THREE.Group();
-        capG.position.set(0, 0.12, -0.005);
-        const capM = matFabric(ar.hatHex, 0.8);
-        addM(new THREE.SphereGeometry(0.118, 18, 10, 0, PI * 2, 0, PI * 0.5), capM, 0, 0.0, 0, capG).rotation.x = -0.25;
-        const brim = addM(new THREE.CylinderGeometry(0.14, 0.15, 0.012, 16, 1, false, -PI * 0.3, PI * 0.6), capM, 0, 0.02, 0.045, capG);
-        brim.scale.set(0.78, 1, 1.12);
-        bones.hd.add(capG);
       }
 
       // Attach tailored role apron onto spine bone for Café Barista & Boatyard Mechanic!
@@ -861,12 +891,13 @@ export function createNPCManager({
             } else if ((npc.role === 'boatyard' || npc.role === 'bike') && wp.wrench) {
               const hw = npc._holdWrench;
               const turn = sin(time * 3.4 + ph);
+              // Seat wrench shaft cleanly inside curled fist center & align jaw right over the brass nut!
               wp.wrench.position.set(
-                -0.14 + (_ikG.x - (-0.14)) * hw,
-                1.12 + (_ikG.y - 0.02 - 1.12) * hw,
-                0.70 + (_ikG.z + 0.05 - 0.70) * hw
+                -0.16 + (_ikG.x - 0.015 - (-0.16)) * hw,
+                1.12 + (_ikG.y - 0.042 - 1.12) * hw,
+                0.64 + (_ikG.z + 0.068 - 0.64) * hw
               );
-              wp.wrench.rotation.set(PI * 0.42 + (1 - hw) * 1.15, turn * 0.45 * hw, 0.22 * hw);
+              wp.wrench.rotation.set(PI * 0.48 + (1 - hw) * 1.09, turn * 0.35 * hw, 0.08 * hw);
             } else if (npc.role === 'pier' && wp.rodGrp) {
               wp.rodGrp.position.set(_ikG.x, _ikG.y - 0.02, _ikG.z + 0.02);
             }

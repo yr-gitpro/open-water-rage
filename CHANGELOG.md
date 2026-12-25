@@ -4,8 +4,16 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
+## 2026-12-25 — Replace wood-grain rock texture with coastal granite, remove clipping cap & differentiate NPCs (PR #4)
+- **Branch:** `fix/granite-tex-npc-distinct-cap-wrench` (auto-merged to `main`)
+- **What changed:**
+  - `src/game/openWater.js`: Replaced the wavy concentric wood-grain `rock_albedo.webp` / `rock_normal.webp` on `rockM` with a seamless one-time `256×256` procedural speckled coastal granite albedo + Sobel micro-bump normal map (`shale_granite_v5`) — real quartz/feldspar/mica mineral flecks and zero tree-ring ripples!
+  - `src/engine/npcs.js`: Removed the clipping red saucer cap from `boatyard` and `bike` mechanics (raised `pier` fisherman's straw hat cleanly above hair curls at `y = 0.172`). Differentiated all 3 male NPCs via luminance-preserving `onBeforeCompile` uniform & hair recoloring (preserving fabric folds/stitching while turning `boatyard` into a tall navy-jacket mechanic with dark apron, `bike` into a leaner crimson-jersey mechanic with chestnut hair and no apron, and `pier` into a weathered sea-teal fisherman with silver-grey hair/beard and straw hat) plus distinct skin tints & builds. Seated the mechanic's wrench handle deeper into the curled right fist (`y - 0.042, z + 0.068`, `PI * 0.48`) and shifted the brass impeller directly beneath the wrench jaw (`-0.04, 1.13, 0.60`).
+- **Why:** Fixes rocks still reading like dark wood stumps due to `rock_albedo.webp`, removes the red cap clipping through the mechanic's curls, tightens the wrench grip in hand, and makes boatyard/bike/pier NPCs visually distinct people instead of olive-sweater clones.
+
 ## 2026-12-25 — Fix male NPC human GLB, barista arm poses/pitcher, granite rock look & OBB fit (PR #3)
-- **Branch:** `fix/male-npc-glb-barista-pose-granite-rocks` (auto-merged to `main`)
+- **Commit:** `25b103c` (merged from `fix/male-npc-glb-barista-pose-granite-rocks`)
+- **Branch:** `main`
 - **What changed:**
   - `src/engine/npcs.js`: Replaced failing `male` URLs (which had fallen back to the backwards green armored `Soldier.glb`!) with the verified CORS-safe pinned Ready Player Me `male.glb` (`@0eafdd9c4c10db079de2656c3eb59212a2fb7f63/public/male.glb`, 200 OK) and placed pinned `female.glb` first; added relaxed finger curl on GLB hands; stopped barista cross-chest/straight-arm zombie poses by keeping the non-working hand calmly at the counter edge (`±0.26, 1.04..1.08, 0.30..0.38`) and bending working arms closer; upgraded the espresso pitcher to brighter satin stainless (`#e2e8ec`, `roughness: 0.26`, `metalness: 0.62`, `1.22×` scale) so it reads clearly day and night.
   - `src/game/openWater.js`: Desaturated and brightened `rockM` into cool sunlit coastal granite grey (`shale_granite_v4`, `normalScale: 0.68`) so rocks no longer read like dark mahogany wood grain at sunset; widened rock `OBB` half-extents from `0.92×` to `1.00×` so shoes never clip rock corners; tiled `terrazzoTex.repeat.set(3, 1)` so bar countertops don't stretch into horizontal stripes.
