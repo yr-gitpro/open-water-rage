@@ -30,6 +30,7 @@ import {
   FLAG_AIR,
   FLAG_RACE_DONE,
   FLAG_IN_WATER,
+  FLAG_REST,
 } from '../engine/multiplayer.js';
 import { streamPolyHavenTextures } from '../engine/polyhaven.js';
 import { W, TOD, SKY, WAVE, VS, FS, createSkyMaterial } from '../shaders/ocean.js';
@@ -1303,20 +1304,42 @@ function finishBuild(k,o,data){
  if(o.x!==115&&hsh(o.x*.02+3,o.z*.02+7)<.55){
   const ra=o.da+1.8,rr=edge(o,ra)+48;
   o.ramp=addRamp(o.x+cos(ra)*rr,o.z+sin(ra)*rr,ra+PI/2,18,6.4,4.6);}
- /* 2 scenic shoreline beach lounge rest spots overlooking the turquoise water & sunset */
+ /* Resort beach lounge rows: 4 parasol pairs (8 loungers) on the main sunset beach + 2 pairs (4 loungers) at the cove (12 separate seats/island!) */
  for(let ri=0;ri<2;ri++){
-  const ra=o.da+(ri===0?-.44:1.05),rr=edge(o,ra)*.83;
-  const rx=cos(ra)*rr,rz=sin(ra)*rr,ry=ground(o,o.x+rx,o.z+rz);
-  if(ry>.45&&ry<2.9){
+  const raBase=o.da+(ri===0?-.44:1.05);
+  const pairOffsets=ri===0?[-1.5,-.5,.5,1.5]:[-.5,.5];
+  const rApprox=max(20,edge(o,raBase)*.83);
+  const dAngStep=3.55/rApprox;
+  const placed=[];
+  for(let pi=0;pi<pairOffsets.length;pi++){
+   const ra=raBase+pairOffsets[pi]*dAngStep;
+   const daDiff=atan2(sin(ra-o.da),cos(ra-o.da));
+   if(abs(daDiff)<.20)continue;
+   const rr=edge(o,ra)*.83,rx=cos(ra)*rr,rz=sin(ra)*rr;
+   const wx=o.x+rx,wz=o.z+rz,ry=ground(o,wx,wz);
+   if(ry<=.42||ry>=3.0)continue;
+   if(o.spots.some(s=>s.type!=='rest'&&hypot(s.x-wx,s.z-wz)<5.6))continue;
+   placed.push({ra,rx,rz,ry,pi});
+  }
+  for(let k=0;k<placed.length;k++){
+   const {ra,rx,rz,ry,pi}=placed[k];
    const faceOcean=atan2(cos(ra),sin(ra));
-   const lRes=loungeKit.addLoungeRestSet(G,rx,ry-.03,rz,faceOcean,ri);
+   const sxL=rx-cos(faceOcean)*.92,szL=rz+sin(faceOcean)*.92;
+   const sxR=rx+cos(faceOcean)*.92,szR=rz-sin(faceOcean)*.92;
+   const y1=ground(o,o.x+sxL,o.z+szL),y2=ground(o,o.x+sxR,o.z+szR);
+   const isFirst=k===0,isLast=k===placed.length-1;
+   const torchSides=(isFirst&&isLast)?'both':isFirst?'left':isLast?'right':'none';
+   const lRes=loungeKit.addLoungeRestSet(G,rx,ry-.03,rz,faceOcean,ri*4+pi,{dy1:y1-ry,dy2:y2-ry,torchSides});
    const swx=o.x+lRes.seatLocalX,swz=o.z+lRes.seatLocalZ;
    const swx2=o.x+lRes.seat2LocalX,swz2=o.z+lRes.seat2LocalZ;
    addCylSurf(o,o.x+rx,o.z+rz,.36,ry+.45,'wood',true,true);
-   addOBBSurf(o,swx,swz,lRes.yaw,0,0,.38,.96,ry+.44,'wood',true,false);
-   addOBBSurf(o,swx2,swz2,lRes.yaw2,0,0,.38,.96,ry+.44,'wood',true,false);
+   addOBBSurf(o,swx,swz,lRes.yaw,0,0,.38,.96,y1+.44,'wood',true,false);
+   addOBBSurf(o,swx2,swz2,lRes.yaw2,0,0,.38,.96,y2+.44,'wood',true,false);
    const spotTorches=(lRes.torches||[]).map(tr=>{const item={fl:tr.fl,core:tr.core,x:o.x+tr.lx,y:tr.ly,z:o.z+tr.lz,ph:tr.ph};tikiTorches.push(item);o.torches.push(item);return item;});
-   o.spots.push({type:'rest',id:'rest:'+ikey(o)+':'+ri,name:'Beach Lounger',sub:`${o.name} · Relax overlooking the sea`,x:swx,z:swz,y:ry,yaw:lRes.yaw,x2:swx2,z2:swz2,yaw2:lRes.yaw2,midX:o.x+lRes.midLocalX,midZ:o.z+lRes.midLocalZ,seaYaw:faceOcean,torches:spotTorches,r:3.4});
+   const gid=`${ikey(o)}:${ri}:${pi}`;
+   const midX=o.x+lRes.midLocalX,midZ=o.z+lRes.midLocalZ;
+   o.spots.push({type:'rest',id:'rest:'+gid+':L',groupId:gid,side:-1,name:'Beach Lounger',sub:`${o.name} · Relax overlooking the sea`,x:swx,z:swz,y:y1,yaw:lRes.yaw,midX,midZ,seaYaw:faceOcean,torches:spotTorches,r:2.6});
+   o.spots.push({type:'rest',id:'rest:'+gid+':R',groupId:gid,side:1,name:'Beach Lounger',sub:`${o.name} · Relax overlooking the sea`,x:swx2,z:swz2,y:y2,yaw:lRes.yaw2,midX,midZ,seaYaw:faceOcean,torches:spotTorches,r:2.6});
   }
  }
  /* Batch ~100 static harbor building/pier meshes down to ~10 draw calls! */
@@ -1622,10 +1645,38 @@ function toggleFootCamMode(){
   setCapFirstPersonHidden(false);camLagInit=false;
   toast(footCamMode===2?'Camera: Wide Follow View':'Camera: Third-Person Follow');
  }}
+function isSeatTaken(sp,ignoreWho=''){
+ if(!sp)return false;
+ if(ignoreWho!=='player'&&rest.state!=='none'&&rest.spot===sp)return true;
+ if(ignoreWho!=='helper'&&helper.active&&(helper.state==='walkToLounge'||helper.state==='loungeEnter'||helper.state==='lounging')&&helper.loungeTarget===sp)return true;
+ if(mpNet.isActive()){
+  for(const p of mpNet.getPeers().values()){
+   if(!p.validOut)continue;
+   const q=p.out;
+   if((q.flags&FLAG_REST)!==0&&hypot(q.px-sp.x,q.pz-sp.z)<.88)return true;
+  }
+ }
+ return false;}
+function findNearestFreeSeat(o,x,z,maxR=16,preferGroup=null,ignoreWho=''){
+ if(!o||!o.spots)return null;
+ let best=null,bestScore=1e9;
+ for(const sp of o.spots){
+  if(sp.type!=='rest'||isSeatTaken(sp,ignoreWho))continue;
+  const d=hypot(sp.x-x,sp.z-z);
+  if(d>maxR)continue;
+  const sc=d-(preferGroup&&sp.groupId===preferGroup?4.5:0);
+  if(sc<bestScore){bestScore=sc;best=sp;}
+ }
+ return best;}
 function startRest(spot){
  if(!onFoot||!spot||rest.state!=='none'||ropeTied||capBoard.state!=='none'||crashFallT>0)return;
+ let targetSeat=spot;
+ if(isSeatTaken(targetSeat,'player')){
+  targetSeat=findNearestFreeSeat(footIsle,spot.x,spot.z,14,spot.groupId,'player');
+  if(!targetSeat){toast('All nearby beach loungers are occupied!');return;}
+ }
  closeShop();if(boatAuto){boatAuto=null;resetPassengerSeat();}
- rest.state='enter';rest.spot=spot;rest.t=0;rest.stepFlag=0;rest.autoSipT=6.5;rest.camMode=(footCamMode===1?'eye':'orbit');rest.camOrbit=.42;rest.camPitch=.10;rest.eyeYaw=0;rest.eyePitch=.13;setCapFirstPersonHidden(rest.camMode==='eye');
+ rest.state='enter';rest.spot=targetSeat;rest.t=0;rest.stepFlag=0;rest.autoSipT=6.5;rest.camMode=(footCamMode===1?'eye':'orbit');rest.camOrbit=.42;rest.camPitch=.10;rest.eyeYaw=0;rest.eyePitch=.13;setCapFirstPersonHidden(rest.camMode==='eye');
  rest.startX=footPos.x;rest.startZ=footPos.z;rest.startY=footPos.y;rest.startYaw=footYaw;
  footVx=footVz=footVy=0;footAir=false;jump.state='none';
  if(AC)tone(392,0,.18,.08,523);
@@ -1690,20 +1741,22 @@ function callPartnerToRest(){
  /* CALL PARTNER ANYTIME: relaxes with you at a beach chair, OR follows & explores with you anywhere on the island! */
  if(!onFoot||!footIsle||crashFallT>0||capBoard.state!=='none')return;
  const o=footIsle;partnerAutoT=-1;
- const nearRest=rest.spot||(o.spots&&o.spots.find(s=>s.type==='rest'&&hypot(footPos.x-s.x,footPos.z-s.z)<9.5));
- if(nearRest){
+ const refRest=rest.spot||findNearestFreeSeat(o,footPos.x,footPos.z,10.5,null,'helper');
+ if(refRest){
   if(helper.active&&helper.state==='lounging'){
    if(!triggerSip())toast('Michelle is relaxing right beside you! [T] Sun / Sunset / Moon');
    return;}
   if(helper.active&&(helper.state==='walkToLounge'||helper.state==='loungeEnter')){
-   toast('Michelle is already on her way to the chairs!');return;}
-  helper.loungeTarget=nearRest;helper.loungeT=0;helper.lStep=0;helper.shopTarget=null;
-  if(!helper.active)_beginPartnerDisembark(o,nearRest.x2,nearRest.z2,'walkToLounge');
+   toast('Michelle is already on her way to a free chair!');return;}
+  const freeSeat=findNearestFreeSeat(o,refRest.x,refRest.z,16,refRest.groupId,'helper');
+  if(!freeSeat){toast('No empty loungers nearby right now!');return;}
+  helper.loungeTarget=freeSeat;helper.loungeT=0;helper.lStep=0;helper.shopTarget=null;
+  if(!helper.active)_beginPartnerDisembark(o,freeSeat.x,freeSeat.z,'walkToLounge');
   else if(helper.state==='exit'){helper.nextGoal='walkToLounge';}
   else if(helper.state==='board'){helper.nextGoal='walkToLounge';helper.exitT=max(0,1-helper.exitT);helper.state='exit';}
   else{helper.nextGoal='walkToLounge';helper.state='walkToLounge';helper.stuckT=0;helper.detourT=0;}
   whistleSound();
-  toast('♪ Called Michelle over — she’s coming to relax with drinks!');
+  toast('♪ Called Michelle over — she’s heading to a free chair with drinks!');
   return;
  }
  if(helper.active&&helper.state==='follow'){
@@ -3478,7 +3531,7 @@ function poseLoungeMotion(m,rootObj,yaw,phase,t,outerSign,hasDrink,isPartner,pro
   u0.armL.rotation.x=-.35*(1-standAmt);u0.armR.rotation.x=(-.38-sipUp*1.1)*(1-standAmt);
  }}
 function poseHelperLounge(dt,sitBlend,phase='lounging',rawT=1){
- poseLoungeMotion(men[1],helperWalker,helper.yaw,phase,phase==='lounging'?1:rawT,1,!!partnerDrink,true,procHelper);}
+ poseLoungeMotion(men[1],helperWalker,helper.yaw,phase,phase==='lounging'?1:rawT,helper.loungeTarget?(helper.loungeTarget.side||1):1,!!partnerDrink,true,procHelper);}
 function stepHelper(dt,o,mx,mz,ml,groundFrac,capPulling){
  if(!helper.active||!o)return;
  /* === PHASE A: CLIMBING OUT OF THE BOAT === */
@@ -3601,7 +3654,10 @@ function stepHelper(dt,o,mx,mz,ml,groundFrac,capPulling){
   syncPartnerDrinkTransform();
   return;}
  if(helper.state==='follow'){
-  if(rest.state!=='none'&&rest.spot){helper.loungeTarget=rest.spot;helper.state='walkToLounge';return;}
+  if(rest.state!=='none'&&rest.spot){
+   const freeSeat=findNearestFreeSeat(o,rest.spot.x,rest.spot.z,16,rest.spot.groupId,'helper');
+   if(freeSeat){helper.loungeTarget=freeSeat;helper.state='walkToLounge';return;}
+  }
   const compX=footPos.x-sin(footYaw)*1.65+cos(footYaw)*1.35;
   const compZ=footPos.z-cos(footYaw)*1.65-sin(footYaw)*1.35;
   const dCap=hypot(footPos.x-helper.pos.x,footPos.z-helper.pos.z);
@@ -3617,12 +3673,16 @@ function stepHelper(dt,o,mx,mz,ml,groundFrac,capPulling){
   if(partnerDrink)syncPartnerDrinkTransform();
   return;}
  if(helper.state==='walkToLounge'){
-  const sp=helper.loungeTarget;
-  if(!sp){helper.state='return';return;}
-  /* Partner's chair is at local +X (+0.92), so her clear outer side away from the center table is (+cos(yaw2), -sin(yaw2))! */
-  const outX=cos(sp.yaw2),outZ=-sin(sp.yaw2);
-  const apprX=sp.x2+outX*.86+sin(sp.yaw2)*.14,apprZ=sp.z2+outZ*.86+cos(sp.yaw2)*.14;
-  const dChair=hypot(sp.x2-helper.pos.x,sp.z2-helper.pos.z);
+  let sp=helper.loungeTarget;
+  if(!sp||isSeatTaken(sp,'helper')){
+   sp=sp?findNearestFreeSeat(o,sp.x,sp.z,16,sp.groupId,'helper'):null;
+   helper.loungeTarget=sp;
+   if(!sp){helper.state='follow';return;}
+  }
+  const sSide=sp.side||1;
+  const outX=sSide*cos(sp.yaw),outZ=-sSide*sin(sp.yaw);
+  const apprX=sp.x+outX*.86+sin(sp.yaw)*.14,apprZ=sp.z+outZ*.86+cos(sp.yaw)*.14;
+  const dChair=hypot(sp.x-helper.pos.x,sp.z-helper.pos.z);
   const res=_walkPartnerTo(apprX,apprZ,.95,5.0,true);
   if(res.arrived||dChair<1.15){
    helper.state='loungeEnter';helper.loungeT=0;helper.lStep=0;helper.vx=helper.vz=0;helper.stuckT=0;helper.detourT=0;
@@ -3631,10 +3691,15 @@ function stepHelper(dt,o,mx,mz,ml,groundFrac,capPulling){
   return;}
  if(helper.state==='loungeEnter'){
   const sp=helper.loungeTarget;if(!sp){helper.state='return';return;}
+  if(isSeatTaken(sp,'helper')){
+   const alt=findNearestFreeSeat(o,sp.x,sp.z,16,sp.groupId,'helper');
+   if(alt){helper.loungeTarget=alt;helper.state='walkToLounge';helper.loungeT=0;return;}
+   helper.loungeTarget=null;helper.state='follow';return;
+  }
   helper.loungeT=min(1,helper.loungeT+dt/1.35);
   const moveU=_sm(0,.42,helper.loungeT);
-  helper.pos.set(helper.lStartX+(sp.x2-helper.lStartX)*moveU,helper.lStartY+(sp.y-helper.lStartY)*moveU,helper.lStartZ+(sp.z2-helper.lStartZ)*moveU);
-  helper.yaw=helper.lStartYaw+atan2(sin(sp.yaw2-helper.lStartYaw),cos(sp.yaw2-helper.lStartYaw))*_sm(0,.35,helper.loungeT);
+  helper.pos.set(helper.lStartX+(sp.x-helper.lStartX)*moveU,helper.lStartY+(sp.y-helper.lStartY)*moveU,helper.lStartZ+(sp.z-helper.lStartZ)*moveU);
+  helper.yaw=helper.lStartYaw+atan2(sin(sp.yaw-helper.lStartYaw),cos(sp.yaw-helper.lStartYaw))*_sm(0,.35,helper.loungeT);
   helperWalker.position.copy(helper.pos);helperWalker.rotation.y=helper.yaw;
   poseHelperLounge(dt,1,'enter',helper.loungeT);
   if(helper.loungeT>=1){
@@ -3651,7 +3716,7 @@ function stepHelper(dt,o,mx,mz,ml,groundFrac,capPulling){
   return;}
  if(helper.state==='lounging'){
   const sp=helper.loungeTarget;if(!sp){helper.state='loungeExit';helper.loungeT=0;helper.lStep=0;return;}
-  helper.pos.set(sp.x2,sp.y,sp.z2);helper.yaw=sp.yaw2;
+  helper.pos.set(sp.x,sp.y,sp.z);helper.yaw=sp.yaw;
   helperWalker.position.copy(helper.pos);helperWalker.rotation.y=helper.yaw;
   poseHelperLounge(dt,1,'lounging',1);
   if(partnerDrink&&partnerSipT<=0){
@@ -3663,12 +3728,13 @@ function stepHelper(dt,o,mx,mz,ml,groundFrac,capPulling){
   const sp=helper.loungeTarget;
   helper.loungeT=min(1,helper.loungeT+dt/1.55);
   if(sp){
-   const sideX=cos(sp.yaw2),sideZ=-sin(sp.yaw2);
+   const sSide=sp.side||1;
+   const sideX=sSide*cos(sp.yaw),sideZ=-sSide*sin(sp.yaw);
    const stepOut=_sm(.54,.96,helper.loungeT);
-   const outX=sp.x2+sideX*(.84*stepOut)+sin(sp.yaw2)*(.16*stepOut);
-   const outZ=sp.z2+sideZ*(.84*stepOut)+cos(sp.yaw2)*(.16*stepOut);
+   const outX=sp.x+sideX*(.84*stepOut)+sin(sp.yaw)*(.16*stepOut);
+   const outZ=sp.z+sideZ*(.84*stepOut)+cos(sp.yaw)*(.16*stepOut);
    helper.pos.set(outX,max(sp.y,footGround(o,outX,outZ)),outZ);
-   helperWalker.position.copy(helper.pos);helperWalker.rotation.y=sp.yaw2;}
+   helperWalker.position.copy(helper.pos);helperWalker.rotation.y=sp.yaw;}
   poseHelperLounge(dt,1,'exit',helper.loungeT);
   if(helper.lStep===0&&helper.loungeT>=.54){helper.lStep=1;footstepSound('sand',.7,false);}
   if(helper.loungeT>=1){
@@ -4379,7 +4445,7 @@ function animateWalker(dt,actSpd,sprinting,ropeActive,relFwd=1){
  m.g.rotation.set(0,0,0);
  /* ---- SHORELINE BEACH CHAIR RELAXATION & 4-STAGE REALISTIC GET-UP / SIT-DOWN POSE ---- */
  if(rest.state!=='none'){
-  poseLoungeMotion(m,walker,footYaw,rest.state,rest.t,-1,!!heldDrink,false,procWalker);
+  poseLoungeMotion(m,walker,footYaw,rest.state,rest.t,rest.spot?(rest.spot.side||-1):-1,!!heldDrink,false,procWalker);
   return;}
  /* ---- ROPE HANDLING & REALISTIC BENT-BACK HEAVY-HAUL POSTURE ---- */
  if(ropeActive){
@@ -4580,7 +4646,8 @@ function stepFoot(dt){
  /* === SHORELINE BEACH CHAIR RELAXATION STATE MACHINE === */
  if(rest.state!=='none'){
   const sp=rest.spot;
-  const capOutX=-cos(sp.yaw),capOutZ=sin(sp.yaw);
+  const sSide=sp.side||-1;
+  const capOutX=sSide*cos(sp.yaw),capOutZ=-sSide*sin(sp.yaw);
   if(rest.state==='enter'){
    rest.t=min(1,rest.t+dt/1.35);
    const moveU=_sm(0,.42,rest.t);
@@ -5097,14 +5164,20 @@ function findPrompt(){
  if(boatDamaged&&dBoat<7.8)return{kind:'repair',label:cash>=120?'Repair OW·01 · $120':'Emergency Patch (Free)'};
  if(bike.active&&!bike.riding&&bike.isle===o&&hypot(footPos.x-bike.x,footPos.z-bike.z)<2.8)return{kind:'mountBike',label:`Ride ${bike.def.n}`};
  if(dBoat<8.5&&boatSh>=-1.2)return{kind:'board',label:'Board Boat'};
+ let bestFreeRest=null,bestFreeD=1e9;
  for(const sp of o.spots){
   if(sp.type==='chest'&&looted.has(sp.id))continue;
   if(sp.type==='lookout'&&lookouts.has(sp.id))continue;
-  if(hypot(footPos.x-sp.x,footPos.z-sp.z)<sp.r){
+  const d=hypot(footPos.x-sp.x,footPos.z-sp.z);
+  if(sp.type==='rest'){
+   if(d<3.2&&!isSeatTaken(sp,'player')&&d<bestFreeD){bestFreeD=d;bestFreeRest=sp;}
+   continue;
+  }
+  if(d<sp.r){
    if(sp.type==='chest')return{kind:'chest',sp,o,label:'Open Chest · $350'};
    if(sp.type==='lookout')return{kind:'lookout',sp,o,label:'Claim Lookout · $120'};
-   if(sp.type==='rest')return{kind:'rest',sp,o,label:heldDrink?`Relax & Sip ${heldDrink.name}`:'Relax in Beach Chair'};
    return{kind:'shop',sp,label:`Enter ${sp.name}`};}}
+ if(bestFreeRest)return{kind:'rest',sp:bestFreeRest,o,label:heldDrink?`Relax & Sip ${heldDrink.name}`:'Relax in Beach Chair'};
  return null;}
 function triggerPrompt(){
  const p=findPrompt();if(!p)return;
@@ -5553,10 +5626,33 @@ function upgradeRemoteRigToGLB(rig){
  const bikeRig=bikeKit.createBicycleRig(bDef,true);
  bikeRig.root.visible=false;
  if(bikeRig.kickstand)bikeRig.kickstand.rotation.x=-1.35;
- rig.cap.add(model);
+ const glbHolder=new T.Group();glbHolder.add(model);
+ /* Map cloned bone references to reuse men[0] immutable standQuats/standParentInv for exact reclining lounge posture! */
+ let boneWrap=null;
+ if(men[0].isGLB&&men[0].standBones&&men[0].standParentInv){
+  const sb=[];model.traverse(o=>{if(o.isBone)sb.push(o);});
+  const byName=k=>sb.find(b=>b.name===k)||null;
+  const mb=men[0].bones;
+  boneWrap={
+   isGLB:true,g:glbHolder,standBones:sb,standQuats:men[0].standQuats,standParentInv:men[0].standParentInv,
+   standRawPos:remoteCapTpl.basePos,tHipsRestLocal:men[0].tHipsRestLocal||null,
+   bones:{
+    raw:model,hips:mb.hips?byName(mb.hips.name):null,
+    sp0:mb.sp0?byName(mb.sp0.name):null,sp1:mb.sp1?byName(mb.sp1.name):null,sp2:mb.sp2?byName(mb.sp2.name):null,sp:mb.sp?byName(mb.sp.name):null,
+    neck:mb.neck?byName(mb.neck.name):null,hd:mb.hd?byName(mb.hd.name):null,
+    upL:mb.upL?byName(mb.upL.name):null,upR:mb.upR?byName(mb.upR.name):null,
+    loL:mb.loL?byName(mb.loL.name):null,loR:mb.loR?byName(mb.loR.name):null,
+    ftL:mb.ftL?byName(mb.ftL.name):null,ftR:mb.ftR?byName(mb.ftR.name):null,
+    armL:mb.armL?byName(mb.armL.name):null,armR:mb.armR?byName(mb.armR.name):null,
+    foreL:mb.foreL?byName(mb.foreL.name):null,foreR:mb.foreR?byName(mb.foreR.name):null,
+    handL:mb.handL?byName(mb.handL.name):null,handR:mb.handR?byName(mb.handR.name):null,
+   }
+  };
+ }
+ rig.cap.add(glbHolder);
  rig.cap.add(bikeRig.root);
  if(rig.fallbackG){rig.cap.remove(rig.fallbackG);rig.fallbackG.traverse(o=>{if(o.isMesh&&o.geometry)o.geometry.dispose();});rig.fallbackG=null;}
- rig.glb=model;rig.mixer=mixer;rig.acts=acts;rig.bikeRig=bikeRig;rig.ownedMats=ownedMats;
+ rig.glb=model;rig.glbHolder=glbHolder;rig.boneWrap=boneWrap;rig.mixer=mixer;rig.acts=acts;rig.bikeRig=bikeRig;rig.ownedMats=ownedMats;
  rig.wIdle=1;rig.wWalk=0;rig.wRun=0;rig.wheelRot=0;rig.isGLB=true;}
 function createRemoteRig(name,colorIdx){
  const colHex=PEER_COLORS[clamp(colorIdx|0,0,PEER_COLORS.length-1)];
@@ -5670,7 +5766,7 @@ function netTick(dt){
   else{const n=Math.ceil(min(3,left));$('msg').textContent=n;$('msg').style.opacity=1;if(n!==MP.beep){MP.beep=n;if(AC)tone(440,0,.15,.3);}}}
  /* Pack local state into pre-allocated TX struct (zero GC allocations!) */
  const wdCur=onFoot&&footIsle?max(0,wave(footPos.x,footPos.z)-footGround(footIsle,footPos.x,footPos.z)):0;
- _mpTx.flags=(onFoot?FLAG_ON_FOOT:0)|(bike.riding?FLAG_BIKE:0)|(K.sh?FLAG_SPRINT:0)|(wdCur>.88?FLAG_SWIM:0)|((footAir||bike.air)?FLAG_AIR:0)|(MP.f>0?FLAG_RACE_DONE:0)|(wdCur>.08?FLAG_IN_WATER:0);
+ _mpTx.flags=(onFoot?FLAG_ON_FOOT:0)|(bike.riding?FLAG_BIKE:0)|(K.sh?FLAG_SPRINT:0)|(wdCur>.88?FLAG_SWIM:0)|((footAir||bike.air)?FLAG_AIR:0)|(MP.f>0?FLAG_RACE_DONE:0)|(wdCur>.08?FLAG_IN_WATER:0)|((rest.state==='lounging'||rest.state==='enter')?FLAG_REST:0);
  _mpTx.gate=MP.on?MP.g:0;
  _mpTx.bx=S.x;_mpTx.bz=S.z;_mpTx.bh=S.h;_mpTx.bvx=S.vx;_mpTx.bvz=S.vz;_mpTx.bAlt=S.y-S.pw;_mpTx.bp=S.p;
  _mpTx.px=onFoot?footPos.x:S.x;_mpTx.py=onFoot?footPos.y:S.y;_mpTx.pz=onFoot?footPos.z:S.z;
@@ -5746,36 +5842,63 @@ function netTick(dt){
   if(rig.cap.visible){
    rig.cap.position.set(q.px,q.py,q.pz);
    rig.cap.rotation.set(0,q.pyaw,0);
-   const isBike=(q.flags&FLAG_BIKE)!==0,isSwim=(q.flags&FLAG_SWIM)!==0,sp=q.pspd;
+   const isBike=(q.flags&FLAG_BIKE)!==0,isSwim=(q.flags&FLAG_SWIM)!==0,isRest=(q.flags&FLAG_REST)!==0,sp=q.pspd;
    if(rig.isGLB){
     rig.bikeRig.root.visible=isBike;
     const bp=remoteCapTpl.basePos;
-    if(isBike){
-     rig.wheelRot+=(sp*dt)/BIKE_GEO.WHEEL_R;
-     if(rig.bikeRig.rearWheel)rig.bikeRig.rearWheel.rotation.x=rig.wheelRot;
-     if(rig.bikeRig.frontWheel)rig.bikeRig.frontWheel.rotation.x=rig.wheelRot;
-     if(rig.bikeRig.crankGrp)rig.bikeRig.crankGrp.rotation.x=rig.wheelRot*.45;
-     rig.glb.position.set(bp.x,bp.y+.01,bp.z-.24);
-     rig.glb.rotation.set(.24,0,0);
-    }else if(isSwim){
-     rig.glb.position.set(bp.x,bp.y-.18+sin(time*2.6)*.05,bp.z);
-     rig.glb.rotation.set(sp>.4?1.05:.25,0,0);
+    if(isRest&&rig.boneWrap&&rig.boneWrap.standBones.length===rig.boneWrap.standQuats.length){
+     const bw=rig.boneWrap,b=bw.bones;
+     if(rig.acts)for(const k in rig.acts)rig.acts[k].setEffectiveWeight(0);
+     if(bw.tHipsRestLocal&&b.hips)b.hips.position.copy(bw.tHipsRestLocal);
+     rig.glb.position.copy(bp);rig.glb.rotation.set(0,0,0);
+     bw.standBones.forEach((bn,i)=>bn.quaternion.copy(bw.standQuats[i]));
+     const br=sin(time*1.55+rig.colorIdx)*.017;
+     _wbRot(bw,b.hips,-.74,0,0);
+     if(b.sp0&&b.sp1&&b.sp2){_wbRot(bw,b.sp0,(-.18+br)*.28,0,0);_wbRot(bw,b.sp1,(-.18+br)*.34,0,0);_wbRot(bw,b.sp2,(-.18+br)*.38,0,0);}
+     else if(b.sp)_wbRot(bw,b.sp,-.18+br,0,0);
+     if(b.neck)_wbRot(bw,b.neck,.35,0,0);
+     if(b.hd)_wbRot(bw,b.hd,.35,sin(time*.36+rig.colorIdx)*.16,0);
+     _wbRot(bw,b.upL,-1.04+.08,0,.05);_wbRot(bw,b.upR,-1.04-.12,0,-.05);
+     _wbRot(bw,b.loL,.21,0,0);_wbRot(bw,b.loR,.75,0,0);
+     _wbRot(bw,b.ftL,.45,0,0);_wbRot(bw,b.ftR,.45,0,0);
+     rig.glbHolder.position.set(0,0,0);rig.cap.updateMatrixWorld(true);
+     if(b.upL&&b.upR){
+      const h=b.upL.getWorldPosition(V3(0,0,0)).add(b.upR.getWorldPosition(V3(0,0,0))).multiplyScalar(.5);
+      rig.cap.worldToLocal(h);
+      rig.glbHolder.position.set(-h.x,.52-h.y,-.14-h.z);
+      rig.cap.updateMatrixWorld(true);
+     }
+     _armRest(bw,'left',1,rig.cap,q.pyaw);
+     _armRest(bw,'right',1,rig.cap,q.pyaw);
     }else{
-     rig.glb.position.copy(bp);
-     rig.glb.rotation.set(0,0,0);
-    }
-    if(rig.mixer&&rig.acts){
-     const kMix=min(1,dt*8);
-     const tRun=(isSwim&&sp>.35)||(!isBike&&sp>3.9)?1:0;
-     const tWalk=!tRun&&!isBike&&sp>.35?1:0;
-     const tIdle=!tWalk&&!tRun?1:0;
-     rig.wIdle+=(tIdle-rig.wIdle)*kMix;
-     rig.wWalk+=(tWalk-rig.wWalk)*kMix;
-     rig.wRun+=(tRun-rig.wRun)*kMix;
-     if(rig.acts.idle)rig.acts.idle.setEffectiveWeight(rig.wIdle);
-     if(rig.acts.walk){rig.acts.walk.setEffectiveWeight(rig.wWalk);rig.acts.walk.timeScale=clamp(sp/1.65,.65,1.45);}
-     if(rig.acts.run){rig.acts.run.setEffectiveWeight(rig.wRun);rig.acts.run.timeScale=isSwim?.85:clamp(sp/4.8,.78,1.38);}
-     rig.mixer.update(dt);
+     if(rig.glbHolder)rig.glbHolder.position.set(0,0,0);
+     if(isBike){
+      rig.wheelRot+=(sp*dt)/BIKE_GEO.WHEEL_R;
+      if(rig.bikeRig.rearWheel)rig.bikeRig.rearWheel.rotation.x=rig.wheelRot;
+      if(rig.bikeRig.frontWheel)rig.bikeRig.frontWheel.rotation.x=rig.wheelRot;
+      if(rig.bikeRig.crankGrp)rig.bikeRig.crankGrp.rotation.x=rig.wheelRot*.45;
+      rig.glb.position.set(bp.x,bp.y+.01,bp.z-.24);
+      rig.glb.rotation.set(.24,0,0);
+     }else if(isSwim){
+      rig.glb.position.set(bp.x,bp.y-.18+sin(time*2.6)*.05,bp.z);
+      rig.glb.rotation.set(sp>.4?1.05:.25,0,0);
+     }else{
+      rig.glb.position.copy(bp);
+      rig.glb.rotation.set(0,0,0);
+     }
+     if(rig.mixer&&rig.acts){
+      const kMix=min(1,dt*8);
+      const tRun=(isSwim&&sp>.35)||(!isBike&&sp>3.9)?1:0;
+      const tWalk=!tRun&&!isBike&&sp>.35?1:0;
+      const tIdle=!tWalk&&!tRun?1:0;
+      rig.wIdle+=(tIdle-rig.wIdle)*kMix;
+      rig.wWalk+=(tWalk-rig.wWalk)*kMix;
+      rig.wRun+=(tRun-rig.wRun)*kMix;
+      if(rig.acts.idle)rig.acts.idle.setEffectiveWeight(rig.wIdle);
+      if(rig.acts.walk){rig.acts.walk.setEffectiveWeight(rig.wWalk);rig.acts.walk.timeScale=clamp(sp/1.65,.65,1.45);}
+      if(rig.acts.run){rig.acts.run.setEffectiveWeight(rig.wRun);rig.acts.run.timeScale=isSwim?.85:clamp(sp/4.8,.78,1.38);}
+      rig.mixer.update(dt);
+     }
     }
    }else if(rig.fallbackG){
     if(isSwim){
@@ -5789,7 +5912,8 @@ function netTick(dt){
     }
    }
   }
-  const tx=rOnFoot?q.px:q.bx,ty=(rOnFoot?q.py+2.08:g.y+2.35),tz=rOnFoot?q.pz:q.bz;
+  const rRest=(q.flags&FLAG_REST)!==0;
+  const tx=rOnFoot?q.px:q.bx,ty=(rOnFoot?q.py+(rRest?1.48:2.08):g.y+2.35),tz=rOnFoot?q.pz:q.bz;
   const td=hypot(tx-refX,tz-refZ);
   rig.tag.visible=td<320;
   if(rig.tag.visible){

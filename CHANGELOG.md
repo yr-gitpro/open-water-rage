@@ -4,8 +4,21 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
+## 2026-12-25 — 12 beach loungers per island, exclusive seat occupancy & synced remote lounging (PR #20)
+- **Branch:** `feat/beach-lounger-seats-occupancy` (auto-merged to `main`)
+- **What changed:**
+  - `src/engine/lounge.js`: Added `opts.dy1`/`opts.dy2` per-chair sloped-sand grounding and `opts.torchSides` (`'both'|'left'|'right'|'none'`) so multi-pair resort lounge rows place tiki torches cleanly at the outer ends with zero extra dynamic lights.
+  - `src/engine/multiplayer.js`: Exported `FLAG_REST = 128` using bit 7 of the existing `uint8` `flags` field (**zero extra packet bytes**).
+  - `src/game/openWater.js`:
+    - Expanded each island from `2` loungers to **up to `12` individual beach loungers** (**`8` side-by-side** in 4 parasol pairs on the main sunset beach + **`4`** in 2 pairs at the quiet cove), skipping pier/building zones cleanly and merging static geometry via `mergeStaticIslandMeshes(G)` (**zero extra draw calls**).
+    - Converted each lounger into its own `rest` spot with `groupId` + `side` (`-1`/`+1`) so characters always enter/exit on the clear outer sand side away from the side table & parasol.
+    - Added **`isSeatTaken(sp, ignoreWho)`** & **`findNearestFreeSeat()`** covering local Captain, AI partner Michelle, AND remote multiplayer players (`FLAG_REST` within `0.88 m`): no two people or partners ever sit in the same chair! Michelle prefers the open chair under the same umbrella and gracefully shifts to the next open chair when a friend is sitting there.
+    - Added **`FLAG_REST` reclining pose** for remote Captain GLB peers (reusing `standQuats`/`standParentInv` + `_wbRot`/`_armRest` with lowered nametag height `1.48 m`).
+- **Why:** Players asked for enough beach loungers so every player and partner can relax together, strictly on separate chairs without sitting on top of each other.
+
 ## 2026-12-25 — High-poly Captain GLB remote players, real bikes & compact nametags (PR #19)
-- **Branch:** `feat/mp-highpoly-remote-captains` (auto-merged to `main`)
+- **Commit:** `41421d8` (merged from `feat/mp-highpoly-remote-captains`)
+- **Branch:** `main`
 - **What changed:**
   - `src/game/openWater.js`:
     - Replaced the blocky placeholder box remote character with a **`SkeletonUtils.clone()`** of the already-loaded **Ready Player Me Captain GLB** (`readyplayer.me.glb`, zero extra network fetches, shared geometry/textures, lazy-built only while remote peers are connected).
