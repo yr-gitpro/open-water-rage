@@ -863,17 +863,17 @@ let bushM=M('#ffffff',.68,0,{map:palmFrondTex,normalMap:palmFrondNormal,normalSc
 const hardCanopyM=M('#ffffff',.70,0,{map:canopyTex,normalMap:canopyNormal,normalScale:new T.Vector2(.8,.8),alphaTest:.34,vertexColors:true,side:T.DoubleSide});
 /* True 3D individual grass blades — pure smooth PBR geometry with vertex colors, zero cardboard alpha-card seams! */
 const grassTuftM=M('#ffffff',.78,0,{vertexColors:true,side:T.DoubleSide});
-let rockM=M('#d8d3ca',.84,0,{map:rockTex,normalMap:rockNormal,normalScale:new T.Vector2(1.55,1.55),vertexColors:true});
+let rockM=M('#e8e3d9',.82,0,{map:rockTex,normalMap:rockNormal,normalScale:new T.Vector2(1.15,1.15),vertexColors:true});
 rockM.onBeforeCompile=sh=>{
  sh.vertexShader='varying float vRkY;\n'+sh.vertexShader.replace(
   '#include <project_vertex>',
   '#include <project_vertex>\n#ifdef USE_INSTANCING\nvRkY=(modelMatrix*instanceMatrix*vec4(transformed,1.)).y;\n#else\nvRkY=(modelMatrix*vec4(transformed,1.)).y;\n#endif'
  );
  sh.fragmentShader='varying float vRkY;\n'+sh.fragmentShader
-  .replace('#include <color_fragment>','#include <color_fragment>\nfloat rkWet=1.-smoothstep(.08,.76,vRkY);float rkAlgae=smoothstep(.04,.22,vRkY)*(1.-smoothstep(.24,.56,vRkY));diffuseColor.rgb*=mix(vec3(1.),vec3(.42,.47,.39),rkWet*.58+rkAlgae*.28);')
-  .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.15,rkWet);');
+  .replace('#include <color_fragment>','#include <color_fragment>\nfloat rkWet=1.-smoothstep(-0.08,.38,vRkY);float rkAlgae=smoothstep(.02,.18,vRkY)*(1.-smoothstep(.20,.42,vRkY));diffuseColor.rgb*=mix(vec3(1.),vec3(.58,.62,.58),rkWet*.48+rkAlgae*.18);')
+  .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.18,rkWet);');
 };
-rockM.customProgramCacheKey=()=>'shale_wet_v2';
+rockM.customProgramCacheKey=()=>'shale_wet_v3';
 
 let isleShaderRef=null;
 const bonfireAssets=createBonfireAssets(ASSETS,U);
@@ -1139,10 +1139,14 @@ function finishBuild(k,o,data){
  o.bushMesh=instArr(bushG,bushM,data.bushes,false);
  if(data.grassTufts&&data.grassTufts.length)o.grassMesh=instArr(grassTuftG,grassTuftM,data.grassTufts,false);
  o.rockMesh=instArr(rockG,rockM,data.rocks,false);
+ if(!rockG.boundingBox)rockG.computeBoundingBox();
+ const _rkB=rockG.boundingBox;
+ const _rkCX=(_rkB.min.x+_rkB.max.x)*.5,_rkCZ=(_rkB.min.z+_rkB.max.z)*.5;
+ const _rkHW=(_rkB.max.x-_rkB.min.x)*.5*.92,_rkHD=(_rkB.max.z-_rkB.min.z)*.5*.92;
  for(let i=0;i<data.rocks.length;i+=6){
-  const rxR=o.x+data.rocks[i],ryR=data.rocks[i+1],rzR=o.z+data.rocks[i+2],rsR=data.rocks[i+3],rsyR=data.rocks[i+4];
-  const rTop=ryR+.74*rsyR;
-  addCylSurf(o,rxR,rzR,.84*rsR,rTop,'stone',true,true,rTop-ground(o,rxR,rzR)<.42);
+  const rxR=o.x+data.rocks[i],ryR=data.rocks[i+1],rzR=o.z+data.rocks[i+2],rsR=data.rocks[i+3],rsyR=data.rocks[i+4],ryaw=data.rocks[i+5];
+  const rTop=ryR+_rkB.max.y*rsyR*.86;
+  addOBBSurf(o,rxR,rzR,ryaw,_rkCX*rsR,_rkCZ*rsR,_rkHW*rsR,_rkHD*rsR,rTop,'stone',true,true,rTop-ground(o,rxR,rzR)<.42);
  }
  /* timber boardwalk plaza + stone curb inset + extended harbor pier */
  const ux=o.ux,uz=o.uz,tx=o.tx,tz=o.tz,faceSea=atan2(ux,uz);

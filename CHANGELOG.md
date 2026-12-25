@@ -4,8 +4,17 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
-## 2026-12-25 — Fix NPC prop-holding & rest hands + Pass 3 ALU shader polish (PR)
-- **Branch:** `fix/npc-holding-ik-and-pass3` (opened as Pull Request into `main`)
+## 2026-12-25 — Fix coastal rock collider, faceted normals, and dark shading (PR #2)
+- **Branch:** `fix/coastal-rock-collider-and-shading` (auto-merged to `main`)
+- **What changed:**
+  - `src/game/openWater.js`: Replaced the undersized unrotated rock circle collider (`r = 0.84 * s`, `rTop = y + 0.74 * sy`) with a rotated `addOBBSurf` fitted directly to `rockG.boundingBox` (`hw`/`hd` scaled `0.92×`, offset center `_rkCX`/`_rkCZ`, exact `ryaw` matching `instArr`, `rTop = y + max.y * sy * 0.86`). Adjusted `rockM` base color (`#e8e3d9`), `normalScale` (`1.15`), and wet-zone height (`-0.08..0.38 m` with lighter `vec3(.58,.62,.58)` tint, `shale_wet_v3`) so dry beach rocks stay sunlit grey-tan instead of turning black-brown.
+  - `src/engine/foliage.js`: Added position-keyed smooth normal welding inside `createCoastalRockGeo()` (since `IcosahedronGeometry` is non-indexed and previously produced harsh flat facets) while keeping exact strata UVs and vertex colors; lifted vertex AO (`creviceAO` `0.68..1.04`, `topLight` `0.78..1.05`) and computed `boundingBox`.
+  - `AGENTS.md`: Updated workflow rule to always open a PR detailing what/why, then automatically squash-merge to `main` and watch the GitHub Pages deploy without waiting for manual merge.
+- **Why:** Fix the player clipping deep into elongated beach rocks, harsh low-poly faceted shading, and overly dark mud-brown dry rocks reported in testing; keep PR history while automating merge + deploy per user request.
+
+## 2026-12-25 — Fix NPC prop-holding & rest hands + Pass 3 ALU shader polish (PR #1)
+- **Commit:** `52223a6` (merged from `fix/npc-holding-ik-and-pass3`)
+- **Branch:** `main`
 - **What changed:**
   - `src/engine/npcs.js`: Replaced independent prop trajectories + hardcoded RPM Euler rest offsets with always-on, damped local-space 3D hand targets (`_curL`/`_curR`) and neutral wrist resets (`q0.handL`/`q0.handR`). Locked held props (`pitcher`, `wrench`, `rodGrp`) directly onto the live `handR` palm via `worldToLocal` while held, then set them smoothly down on the counter while both hands ease to natural relaxed counter-edge rest (`±0.20, 1.08, 0.40`). Fixed elbow pole vectors (`±0.42, -0.82, -0.35`) to stop outward chicken-wing twists and keep arms comfortable inside reach.
   - `src/game/openWater.js`: Added ALU-only `enhanceCrewMaterial` upgrades (gradual dry-sand dusting on lower legs/shoes via `uSandDust` that washes off in water, sunlit backlit skin subsurface scattering rim, and subtle grazing fabric sheen — zero extra meshes/texture fetches); upgraded `rockM` wet zone with subtle intertidal algae/olive-slate tinting (`shale_wet_v2`); added lightweight sunlit backlit translucency (`swaySSS`) to `bushM` and `hardCanopyM`.

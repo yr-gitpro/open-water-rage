@@ -5,16 +5,16 @@
 - **Config:** Keep `base: './'` in `vite.config.js` so relative asset paths continue working on GitHub Pages.
 
 ## Pull Request & Push Logging Rule (Required on Every Change)
-1. **Always use a feature branch and open a Pull Request** (never push directly to `main` unless explicitly asked). Include clear **What changed**, **Why**, and **Verification** notes in the PR description so every change is reviewable on GitHub.
-2. Before pushing the branch, prepend a new entry to `CHANGELOG.md` recording:
+1. **Always use a feature branch and open a Pull Request**, detailing **What changed**, **Why**, and **Verification** notes so every change is clearly documented and reviewable on GitHub.
+2. **After opening the PR, automatically merge it into `main`** (squash merge) and watch the GitHub Actions deployment workflow to confirm GitHub Pages updates live — do not pause waiting for manual merge.
+3. Before opening the PR, prepend a new entry to `CHANGELOG.md` recording:
    - Date and commit/PR title
    - Branch
    - **What changed** (files/behavior added, updated, or removed)
    - **Why** (the reason or goal for the change)
    - Verification notes (build/deploy/perf status as available)
-3. Write commit messages with both a concise summary subject and a body explaining **what** changed and **why**.
-4. Run `npm run build` locally before pushing code changes (on Windows PowerShell where `npm.ps1` is blocked, use `npm.cmd`).
-5. Keep the PR open for review unless the user asks to merge it; note that GitHub Pages deploys from `main` once the PR is merged.
+4. Write commit messages with both a concise summary subject and a body explaining **what** changed and **why**.
+5. Run `npm run build` locally before pushing code changes (on Windows PowerShell where `npm.ps1` is blocked, use `npm.cmd`).
 
 ## Character Architecture (Keep Intact Unless Explicitly Requested)
 - `src/game/openWater.js`: Online Captain GLB (`readyplayer.me.glb` + retargeted `Xbot.glb`) with original `enhanceCrewMaterial` PBR and waterline wetness (do not add extra hair/collar/cloth meshes).

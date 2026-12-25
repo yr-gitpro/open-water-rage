@@ -491,16 +491,34 @@ export function createCoastalRockGeo() {
       uv.setXY(i, (tCoord + bCoord) * 0.48 + 0.5, sCoord * 0.58 + 0.5);
     }
 
-    // Deep crevice AO darkening inside strata grooves + subtle ochre mineral highlight on outer ledges
-    const creviceAO = clamp(0.46 + (phPos > 0.14 ? 0.52 * Math.pow(phPos, 0.5) : 0.0), 0.38, 1.05);
-    const topLight = clamp(0.76 + dir.y * 0.26, 0.52, 1.05);
+    // Natural sandstone/shale crevice AO (keeps dry sunlit rock readable, not crushed mud-brown!)
+    const creviceAO = clamp(0.74 + (phPos > 0.14 ? 0.28 * Math.pow(phPos, 0.55) : -0.06), 0.68, 1.04);
+    const topLight = clamp(0.86 + dir.y * 0.18, 0.78, 1.05);
     const shade = creviceAO * topLight;
-    colors[i * 3]     = shade * 1.02;
-    colors[i * 3 + 1] = shade * 0.98;
-    colors[i * 3 + 2] = shade * 0.94;
+    colors[i * 3]     = shade * 1.01;
+    colors[i * 3 + 1] = shade * 0.99;
+    colors[i * 3 + 2] = shade * 0.96;
   }
 
   g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  // IcosahedronGeometry is non-indexed: accumulate position-welded normals so rock faces shade smoothly
+  // instead of harsh faceted triangles while keeping strata UVs and vertex colors intact!
   g.computeVertexNormals();
+  const nAttr = g.attributes.normal;
+  const nMap = new Map();
+  for (let i = 0; i < p.count; i++) {
+    const key = `${Math.round(p.getX(i) * 500)},${Math.round(p.getY(i) * 500)},${Math.round(p.getZ(i) * 500)}`;
+    let acc = nMap.get(key);
+    if (!acc) { acc = [0, 0, 0]; nMap.set(key, acc); }
+    acc[0] += nAttr.getX(i); acc[1] += nAttr.getY(i); acc[2] += nAttr.getZ(i);
+  }
+  for (let i = 0; i < p.count; i++) {
+    const key = `${Math.round(p.getX(i) * 500)},${Math.round(p.getY(i) * 500)},${Math.round(p.getZ(i) * 500)}`;
+    const acc = nMap.get(key);
+    const l = Math.hypot(acc[0], acc[1], acc[2]) || 1;
+    nAttr.setXYZ(i, acc[0] / l, acc[1] / l, acc[2] / l);
+  }
+  nAttr.needsUpdate = true;
+  g.computeBoundingBox();
   return g;
 }
