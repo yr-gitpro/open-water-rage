@@ -274,6 +274,7 @@ export function createWildlifeManager({
       g, lx, lz, wx, wz,
       baseYaw: yaw, phase: random() * 6.283, beached,
       wakeAmt: 0, wakePh: 0,
+      bx: 0, bz: 0, bvx: 0, bvz: 0, hitCool: 0,
       ropeLine, ropeArr, bolX, bolY, bolZ,
     };
     skiffs.push(item);
@@ -568,6 +569,62 @@ export function createWildlifeManager({
       }
     },
 
+    resolveSkiffBoatHit(S, wave, spray, thud, scrape) {
+      const hOffs = [-2.05, 0, 2.05], sOffs = [-1.55, 0, 1.55];
+      const fA = sin(S.h), gA = cos(S.h);
+      for (let i = 0; i < skiffs.length; i++) {
+        const sk = skiffs[i];
+        if (!sk.g.visible) continue;
+        const sx = sk.wx + sk.bx, sz = sk.wz + sk.bz;
+        if (hypot(S.x - sx, S.z - sz) > 6.8) continue;
+        const fB = sin(sk.baseYaw), gB = cos(sk.baseYaw);
+        let bestPen = 0, bnx = 0, bnz = 0, bcx = 0, bcz = 0;
+        for (let a = 0; a < 3; a++) {
+          const ax = S.x + fA * hOffs[a], az = S.z + gA * hOffs[a];
+          for (let b = 0; b < 3; b++) {
+            const bx = sx + fB * sOffs[b], bz = sz + gB * sOffs[b];
+            const dx = ax - bx, dz = az - bz, d = hypot(dx, dz), minD = 2.08;
+            if (d < minD && d > 1e-4) {
+              const pen = minD - d;
+              if (pen > bestPen) {
+                bestPen = pen; bnx = dx / d; bnz = dz / d;
+                bcx = (ax + bx) * 0.5; bcz = (az + bz) * 0.5;
+              }
+            }
+          }
+        }
+        if (bestPen <= 0) continue;
+        const sep = sk.beached ? bestPen : bestPen * 0.45;
+        S.x += bnx * sep; S.z += bnz * sep;
+        if (!sk.beached) {
+          sk.bx = max(-1.2, min(1.2, sk.bx - bnx * bestPen * 0.55));
+          sk.bz = max(-1.2, min(1.2, sk.bz - bnz * bestPen * 0.55));
+        }
+        const relVn = S.vx * bnx + S.vz * bnz;
+        if (relVn < 0) {
+          const j = -1.35 * relVn * (sk.beached ? 0.85 : 0.35);
+          S.vx += bnx * j; S.vz += bnz * j;
+          if (!sk.beached) {
+            sk.bvx -= bnx * (-relVn) * 0.65;
+            sk.bvz -= bnz * (-relVn) * 0.65;
+            sk.wakeAmt = min(0.45, sk.wakeAmt + min(0.32, -relVn * 0.04));
+          }
+          const imp = -relVn;
+          if (sk.hitCool <= 0 && imp > 1.2) {
+            sk.hitCool = 0.25;
+            const wy = wave(bcx, bcz);
+            if (imp > 2.6 && thud) thud(min(0.75, imp / 18));
+            else if (scrape) scrape();
+            if (spray) for (let k = 0; k < min(12, 4 + (imp | 0)); k++) {
+              spray(bcx + (random() - 0.5) * 0.6, wy + 0.12, bcz + (random() - 0.5) * 0.6,
+                bnx * (random() * 2 - 1) + (random() - 0.5) * 2.5, 1.0 + random() * 2.4,
+                bnz * (random() * 2 - 1) + (random() - 0.5) * 2.5, 0.38 + random() * 0.25, 0.08 + random() * 0.10);
+            }
+          }
+        }
+      }
+    },
+
     update(dt, time, refX, refZ, boatX, boatZ) {
       // 1. Floating & beached wooden fishing skiffs (4-corner wave sampling + wake sway + live mooring line!)
       for (const s of skiffs) {
@@ -578,10 +635,17 @@ export function createWildlifeManager({
           continue;
         }
         s.g.visible = true;
+        if (s.hitCool > 0) s.hitCool = max(0, s.hitCool - dt);
         if (s.beached) continue;
+        // Spring moored skiff smoothly back toward mooring bollard after a boat collision
+        s.bvx += -s.bx * 5.2 * dt; s.bvz += -s.bz * 5.2 * dt;
+        const sdamp = Math.exp(-3.4 * dt); s.bvx *= sdamp; s.bvz *= sdamp;
+        s.bx = max(-1.2, min(1.2, s.bx + s.bvx * dt));
+        s.bz = max(-1.2, min(1.2, s.bz + s.bvz * dt));
+        s.g.position.x = s.lx + s.bx; s.g.position.z = s.lz + s.bz;
 
         // Wake impulse when player boat passes close by moored skiff
-        const dBoat = hypot(s.wx - boatX, s.wz - boatZ);
+        const dBoat = hypot(s.wx + s.bx - boatX, s.wz + s.bz - boatZ);
         if (dBoat < 18) {
           const wantWake = (1 - dBoat / 18) * 0.14;
           if (wantWake > s.wakeAmt) s.wakeAmt = wantWake;

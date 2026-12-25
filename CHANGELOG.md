@@ -4,8 +4,20 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
+## 2026-12-25 — Instant leave/host-close sync & realistic boat-to-boat collision physics (PR #13)
+- **Branch:** `feat/mp-leave-host-close-boat-collisions` (auto-merged to `main`)
+- **What changed:**
+  - `src/engine/multiplayer.js`:
+    - Added explicit reliable **`bye`** broadcast before deferred `90 ms` socket teardown so leaving, refreshing, or closing a tab (`pagehide` / `beforeunload`) updates the host and remaining players immediately instead of waiting for WebRTC timeout.
+    - When the **host** leaves or times out, all connected guests automatically exit the room, clear remote rigs, reset race/beacon state, and see `"Host closed the room — returned to solo."` (or `"Lost connection to host..."`).
+    - Added a `lastSeen` **8.5 s heartbeat watchdog** to drop ghost peers after crashes or dropped Wi-Fi, plus `sendBump` / `onBump` reliable impulse sync.
+  - `src/engine/wildlife.js`: Added `resolveSkiffBoatHit` with 3×3 hull-disc collision against moored/beached fishing skiffs (spring-damped offset around the mooring rope `±1.2 m`, wake rocking, splash spray, thud/scrape audio).
+  - `src/game/openWater.js`: Replaced the simple `3.2 m` circle push in `netTick` with realistic **3×3 multi-disc hull capsule collisions** (`±2.05 m`, radius `1.18 m`) — catches bow-on, stern-end, broadside T-bone, and side-rub contacts with equal-mass momentum exchange (`e = 0.42`), rotational yaw torque, roll heel impulse, splash spray, `thud`/`scrape` audio, synced equal-and-opposite remote `bump` impulse (throttled `0.18 s`), and interaction even if a remote boat bumps your moored empty boat while you're on foot. Called `wildlifeMgr.resolveSkiffBoatHit` every physics step. Wired `onPeerRemove` and `onHostLeft` toast notifications and solo cleanup.
+- **Why:** Fixes leaving players staying visible to the host, kicks guests cleanly when the host closes the room, and makes both multiplayer boats and moored harbor skiffs collide and shove each other realistically.
+
 ## 2026-12-25 — Fix persistent boat sand trough & missing walking footprints (PR #12)
-- **Branch:** `fix/persistent-sand-trough-and-footprints` (auto-merged to `main`)
+- **Commit:** `f995563` (merged from `fix/persistent-sand-trough-and-footprints`)
+- **Branch:** `main`
 - **What changed:**
   - `src/game/openWater.js`:
     - **Persistent wider boat sand trough:** Widened `sandMesh` cell size `DC` `0.085 → 0.13` (same `181×181` vertex count, covering **`23.4 m × 23.4 m`**, >2× the area, with crisp `18` vertices across the boat hull and softer `av` edge fade reaching `10 m` out; `sandCentre` scroll threshold `3.8 → 5.5 m`). Added a 72-slot `boatScars` ring buffer so carved hull V-troughs re-stamp automatically whenever `sandCentre` scrolls back over the boat. Slowed wet-swash erosion (`defB < 0.35 → 0.24`, decay `0.1 → 0.025`, `flatSand` `0.90 → 0.97` so tracks fade gently over ~40–50 s instead of vanishing in ~6 s) and relaxed dry wall slump (`0.055 → 0.095`, `0.22 → 0.12`). Boosted trough depth/berm AO clarity (`-.106`, berm cap `+.165`, `flatSand` shade darkening `.22`, `dK` AO `*3.4`).
