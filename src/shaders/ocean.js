@@ -106,13 +106,13 @@ export const WAVE = `uniform vec4 isl[6];uniform float waveStr;uniform float win
 float tsuH(vec2 p,float sh){
  if(uTsunami.w<.05)return 0.;
  float s=dot(p,uTsunami.xy)-uTsunami.z;
- float w=s>0.?exp(-(s*s)/460.):exp(-(s*s)/2800.);
+ float w=s>0.?exp(-(s*s)/175.):exp(-(s*s)/1750.);
  return uTsunami.w*w*smoothstep(-2.,18.,sh);
 }
 vec2 tsuSlope(vec2 p,float sh){
  if(uTsunami.w<.05)return vec2(0.);
  float s=dot(p,uTsunami.xy)-uTsunami.z;
- float k=s>0.?(-2.*s/460.):(-2.*s/2800.);
+ float k=s>0.?(-2.*s/175.):(-2.*s/1750.);
  float h=tsuH(p,sh);
  return uTsunami.xy*(h*k);
 }
@@ -305,6 +305,8 @@ void main(){
   bedC+=sunC*caust*.40*shCl*(1.-night*.8);
  }
  body=mix(body,bedC,shCl*.72);
+ // Deep emerald-slate absorption inside a towering tsunami wall so the face looks massive and real!
+ if(vTsu>.08)body=mix(body,mix(deep*.65,shal*.92,smoothstep(.15,.72,vTsu)*(.45+.55*sss)),smoothstep(.08,.65,vTsu)*.62);
  body*=1.-footShad*.58;
  body=mix(body,shal*(.18+amb*.82),clamp(max(wc*1.1,max(sternChurn*.8,impB*.95)),0.,.72));
 
@@ -348,7 +350,7 @@ void main(){
  float lip2=smoothstep(0.,.065,d2)*(1.-smoothstep(.16,.44,d2))*swashBand;
  float sheetBehind=smoothstep(.04,.32,d1)*(1.-smoothstep(.55,4.2,d1))*swashBand;
 
- float tsuCrest=smoothstep(.52,.96,vTsu)*(0.60+0.40*n);
+ float tsuCrest=smoothstep(.38,.90,vTsu)*(0.68+0.32*n);
  float mk=clamp(max(max(max(cap,sfRoll),tsuCrest),max(max(wc*1.3,wa*.85),max(max(hullRing*.95,sternChurn),max(max(impR*1.05,impB*1.35),max(footFoam*1.35,footR*.52))))),0.,1.),lace=0.,foam=0.;
  float bub=0.;
  if(dist<240.){

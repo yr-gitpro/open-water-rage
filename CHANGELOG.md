@@ -4,8 +4,16 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
+## 2026-12-25 — Restore towering steep tsunami wall with stable buoyancy & GPU-safe sky lock (PR #30)
+- **Branch:** `feat/restore-towering-tsunami-wall` (auto-merged to `main`)
+- **What changed:**
+  - `src/shaders/ocean.js`: Restored steep breaking tsunami wall profile (`front 460 → 175`, `back 2800 → 1750`), richer breaking crest foam (`smoothstep(.38, .90, vTsu)`), and deep emerald-slate wall-face absorption tint (`vTsu`) so the incoming wave looks massive and real.
+  - `src/game/openWater.js`: Restored `L3/L4/L5` wall heights & storm chop (`L3 9.2 m`, `L4 10.2 m`, **`L5 Imposs 11.6 m · 12M WALL`** at `24 m/s` every `14 s`, `L4 wave 2.05`, `L5 wave 1.75`) while **keeping** PR #29's stability fixes (dynamic `wv` clamp `[-18, 32]`, stronger progressive buoyancy `imm 6.0 / lift 130 / follow 5.0`, max submersion `wy - 0.65`, dramatic climb pitch `±0.85`, surge push projected into `v`/`lat`, finite guards, `!MP.on` Auto-Cycle lock preventing `1.8 s` PMREM stalls, and hardened `drawRadar()`).
+- **Why:** Players liked the original towering, real-looking tsunami wall better than PR #29's flattened `9.2 m / 460` wave, so we brought back the dramatic steep breaking wall while keeping the boat riding cleanly on top without GPU stalls.
+
 ## 2026-12-25 — Fix tsunami wave buoyancy, sky-cycle GPU stalls & NaN safety (PR #29)
-- **Branch:** `fix/tsunami-buoyancy-sky-stability` (auto-merged to `main`)
+- **Commit:** `c744f37` (merged from `fix/tsunami-buoyancy-sky-stability`)
+- **Branch:** `main`
 - **What changed:**
   - `src/shaders/ocean.js` & `src/game/openWater.js`:
     - **Smooth, surfable tsunami wall:** Widened the tsunami wave profile (front `160 → 460`, back `1650 → 2800`) in both GLSL `tsuH`/`tsuSlope` and JS `wave()`, tuned `L5 Imposs` chop/wall balance (`wave 1.85 → 1.05`, wall `9.2 m` at `20 m/s` every `16 s`, `L4 wave 2.15 → 1.45`), and tightened crest foam (`smoothstep(.52, .96, vTsu)`) to eliminate dark folded wave creases.
