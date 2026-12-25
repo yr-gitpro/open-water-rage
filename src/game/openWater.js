@@ -3934,6 +3934,7 @@ function footSurfType(o,x,z,waterDepth){
  return surf;}
 /* partial hull damage; returns true once the hull is destroyed */
 function damageHull(dmg,msg){
+ if(typeof MP!=='undefined'&&MP.on)return false;
  hullHp=max(0,Math.round(hullHp-dmg));
  if(hullHp<70)setHullScuff(true);
  if(hullHp>0)toast(`${msg} · Hull ${hullHp}%`);
@@ -4223,7 +4224,7 @@ function startCapBoard(){
  footVx=0;footVz=0;footVy=0;footAir=false;jump.state='none';jump.t=0;jump.airT=0;jump.landT=0;
  if(AC)tone(480,0,.14,.12,620);
  toast('Climbing back aboard OW·01…');}
-function enterFoot(o,keepBoat){if(typeof resetEnvFoot==='function'){resetEnvFoot(0);resetEnvFoot(1);}
+function enterFoot(o,keepBoat){if(typeof MP!=='undefined'&&MP.on){toast('Cannot land during a race!');return;}if(typeof resetEnvFoot==='function'){resetEnvFoot(0);resetEnvFoot(1);}
  if(!o||onFoot)return;
  closeShop();if(boatAuto){boatAuto=null;resetPassengerSeat();}ropeTied=false;returnHelperToBoat(true);crashFallT=0;crashAir=false;
  onFoot=true;footIsle=o;
@@ -5286,6 +5287,27 @@ function step(dt){
  for(const o of near.slice(0,3)){
   const dx=S.x-o.x,dz=S.z-o.z,d=hypot(dx,dz),er=edge(o,atan2(dz,dx)),sh=d-er,key=ikey(o),prevSh=prevShMap.has(key)?prevShMap.get(key):99;
   prevShMap.set(key,sh);
+  if(MP.on){
+   /* Race mode: hard offshore exclusion barrier — boats deflect cleanly along the shoreline (zero crashing/beaching/landing!) */
+   const RACE_PAD=9.5;
+   if(sh<RACE_PAD){
+    const nx=dx/max(d,.01),nz=dz/max(d,.01),radVel=S.vx*nx+S.vz*nz;
+    S.x=o.x+nx*(er+RACE_PAD);S.z=o.z+nz*(er+RACE_PAD);
+    if(radVel<0){
+     S.vx-=nx*radVel*1.18;S.vz-=nz*radVel*1.18;
+     S.vx*=.90;S.vz*=.90;
+     const outAng=atan2(nx,nz),dA=atan2(sin(S.h-outAng),cos(S.h-outAng));
+     if(abs(dA)>PI*.55)S.h+=Math.sign(dA||1)*min(abs(dA)-PI*.55,.16);
+     if(hitCool<=0){
+      hitCool=.45;shake=max(shake,min(.28,-radVel*.014));scrape();
+      const wyR=wave(S.x,S.z);
+      for(let k=0;k<6;k++)spray(S.x-nx*1.2+(random()-.5),wyR+.15,S.z-nz*1.2+(random()-.5),nx*2+(random()-.5)*2,1+random()*2,nz*2+(random()-.5)*2,.35,.1);
+      if(beachToastCool<=0){beachToastCool=2.8;toast('Islands off-limits during race!');}
+     }
+    }
+   }
+   continue;
+  }
   if(d<o.r*1.25+70&&!found.has(key)){found.add(key);cash+=250;save();toast(`Discovered ${o.name} · +$250`);chime();}
   if(sh<5.5){
    const nx=dx/max(d,.01),nz=dz/max(d,.01),radVel=S.vx*nx+S.vz*nz;
@@ -5460,7 +5482,7 @@ function syncBar(){
  if($('bt_v'))$('bt_v').classList.toggle('on',!!rageGrade);
  $('bt_m').textContent=muted?'✕':'♪';}
 let rstArm=0;
-function togglePause(force){if(!started)return;if(shopOpen&&force===undefined){closeShop();return;}paused=force!==undefined?force:!paused;$('pause').hidden=!paused;rstArm=0;$('p_rst').textContent='Reset progress';
+function togglePause(force){if(!started)return;if(typeof mapOpen!=='undefined'&&mapOpen&&force===undefined){toggleMapUI(false);return;}if(shopOpen&&force===undefined){closeShop();return;}paused=force!==undefined?force:!paused;$('pause').hidden=!paused;rstArm=0;$('p_rst').textContent='Reset progress';
  if(paused){if(wOpen)toggleWaveUI(false);$('p_stats').textContent=`Cash ${fmtCash(cash)} · Score ${score} · ${beacons} beacons · Best combo x${max(1,bestCombo)} · Ramps ${rampsJumped} · Islands ${found.size} · Best ${best.toFixed(2)} s / ${bestH.toFixed(1)} m · GPU ${R.info.render.calls} draws / ${(R.info.render.triangles/1000).toFixed(0)}k tris`;for(const k in K)K[k]=false;stopStream();}
  else if(radIdx>0&&!document.hidden)connectStream(false);
  if(AC)paused?AC.suspend():AC.resume();syncRadio();}
@@ -5580,7 +5602,7 @@ const _DRINK_IDX={coconut:1,mango:2,espresso:3,coldbrew:4};
 const _rmtMouth=V3(0,.104,.144);
 const remoteRigs=new Map();
 const rng=a=>()=>{let t=a+=0x6D2B79F5;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296;};
-const clear=(x,z)=>{const ci=floor(x/CELL),cj=floor(z/CELL);for(let i=ci-1;i<=ci+1;i++)for(let j=cj-1;j<=cj+1;j++){const o=spec(i,j);if(o&&hypot(x-o.x,z-o.z)<o.r*1.25+25)return false;}return true;};
+const clear=(x,z)=>{const ci=floor(x/CELL),cj=floor(z/CELL);for(let i=ci-1;i<=ci+1;i++)for(let j=cj-1;j<=cj+1;j++){const o=spec(i,j);if(o&&hypot(x-o.x,z-o.z)<o.r*1.32+34)return false;}return true;};
 function course(code,level=1,seq=0){
  const lv=RACE_LEVELS[clamp(level|0,0,RACE_LEVELS.length-1)];
  const seed=([...code].reduce((a,c)=>a*31+c.charCodeAt(0)|0,7)+level*97+seq*313)|0;
@@ -5877,7 +5899,7 @@ function race(go,level=mpSelLevel,seq=0){
  try{setWaveStr(lv.wave,true);if(typeof setWind==='function')setWind(lv.wind,true);}
  finally{_raceSeaOverride=false;_mpWorldSuppress=false;}
  syncSeaLockUI();
- const x=lane();boost=100;Object.assign(S,{x,z:0,h:0,vx:0,vz:0,vy:0,p:0,pv:0,r:0,rv:0,air:0});S.y=S.pw=wave(x,0);camH=0;trail.length=0;mark();
+ const x=lane();boost=100;boatDamaged=false;hullHp=100;setHullScuff(false);beached=false;ropeTied=false;Object.assign(S,{x,z:0,h:0,vx:0,vz:0,vy:0,p:0,pv:0,r:0,rv:0,air:0});S.y=S.pw=wave(x,0);camH=0;trail.length=0;mark();
  if($('mpp'))$('mpp').hidden=true;
  if($('race_res'))$('race_res').hidden=true;
  syncMpRaceButtons();
@@ -7194,36 +7216,190 @@ function loop(now){
  render();
 }
 const radC=$('rad'),radX=radC.getContext('2d');
+const mapCv=$('map_cv'),mapX=mapCv?mapCv.getContext('2d'):null;
+let mapOpen=false,mapRange=1350,mapPanX=0,mapPanZ=0,mapDrag=null;
+function toggleMapUI(force){
+ mapOpen=force!==undefined?force:!mapOpen;
+ if($('map_ov'))$('map_ov').hidden=!mapOpen;
+ if(mapOpen){mapPanX=0;mapPanZ=0;drawFullMap();}}
+function coastPath(c,o,toXY,steps,pad=0){
+ c.beginPath();
+ for(let i=0;i<=steps;i++){
+  const a=(i/steps)*PI*2,rr=edge(o,a)+pad;
+  const[px,py]=toXY(o.x+cos(a)*rr,o.z+sin(a)*rr);
+  if(i===0)c.moveTo(px,py);else c.lineTo(px,py);
+ }
+ c.closePath();}
+function drawRaceRoute(c,toXY,dpr,showNums){
+ if(!MP.on||!MP.gates||!MP.gates.length)return;
+ c.save();
+ c.strokeStyle='rgba(255,140,28,0.82)';c.lineWidth=1.8*dpr;c.setLineDash([5*dpr,4*dpr]);
+ c.beginPath();
+ const sx=onFoot?footPos.x:S.x,sz=onFoot?footPos.z:S.z;
+ const[p0x,p0y]=toXY(sx,sz);c.moveTo(p0x,p0y);
+ for(let i=MP.g;i<MP.gates.length;i++){const[gx,gy]=toXY(MP.gates[i][0],MP.gates[i][1]);c.lineTo(gx,gy);}
+ c.stroke();c.setLineDash([]);
+ for(let i=MP.g;i<MP.gates.length;i++){
+  const isCur=i===MP.g,isFin=i===MP.gates.length-1;
+  const[gx,gy]=toXY(MP.gates[i][0],MP.gates[i][1]);
+  const r=(isCur?6.2:isFin?5.8:4.4)*dpr;
+  c.fillStyle=isFin?'#f4f1ea':isCur?'#ff4d1c':'#f0a800';
+  c.beginPath();c.arc(gx,gy,r,0,2*PI);c.fill();
+  c.strokeStyle=isFin?'#141413':'#fff';c.lineWidth=1.3*dpr;c.stroke();
+  if(showNums){
+   c.fillStyle=isFin?'#141413':'#fff';
+   c.font=`700 ${round(7.5*dpr)}px "JetBrains Mono",monospace`;
+   c.textAlign='center';c.textBaseline='middle';
+   c.fillText(isFin?'F':String(i+1),gx,gy+.5*dpr);
+  }
+ }
+ c.restore();}
+function drawArrow(c,x,y,ang,sz,fill,stroke){
+ c.save();c.translate(x,y);c.rotate(ang);
+ c.beginPath();c.moveTo(0,-sz);c.lineTo(sz*.72,sz*.8);c.lineTo(0,sz*.38);c.lineTo(-sz*.72,sz*.8);c.closePath();
+ c.fillStyle=fill;c.fill();if(stroke){c.strokeStyle=stroke;c.lineWidth=max(1,sz*.22);c.stroke();}
+ c.restore();}
 function drawRadar(){
  const rect=radC.getBoundingClientRect(),w=rect.width;if(w<4)return;
  const dpr=min(devicePixelRatio||1,2),px=round(w*dpr);if(radC.width!==px||radC.height!==px){radC.width=radC.height=px;}
- const c=radX,R0=px/2,rng=700,sc=R0*.88/rng,ch=atan2(look.x-cam.position.x,look.z-cam.position.z),co=cos(ch),si=sin(ch);
+ const c=radX,R0=px/2,rng=MP.on?980:onFoot?290:650,sc=R0*.88/rng,ch=atan2(look.x-cam.position.x,look.z-cam.position.z),co=cos(ch),si=sin(ch);
  const rpx=onFoot?footPos.x:S.x,rpz=onFoot?footPos.z:S.z;
  const toR=(wx,wz)=>{const dx=wx-rpx,dz=wz-rpz;return[R0-(dx*co-dz*si)*sc,R0-(dx*si+dz*co)*sc];};
  const dark=document.documentElement.dataset.theme==='dark';
  c.clearRect(0,0,px,px);c.save();c.beginPath();c.arc(R0,R0,R0-1,0,2*PI);c.clip();
- c.strokeStyle=dark?'rgba(242,239,233,0.16)':'rgba(20,20,19,0.15)';c.lineWidth=dpr;
+ /* Tinted nautical water background for crisp map contrast */
+ c.fillStyle=dark?'rgba(12,24,34,0.82)':'rgba(206,228,236,0.86)';c.fillRect(0,0,px,px);
+ c.strokeStyle=dark?'rgba(242,239,233,0.16)':'rgba(20,40,52,0.16)';c.lineWidth=dpr;
  for(const f of[.33,.66]){c.beginPath();c.arc(R0,R0,R0*.88*f,0,2*PI);c.stroke();}
- c.beginPath();c.moveTo(R0,R0*.16);c.lineTo(R0,R0*1.84);c.moveTo(R0*.16,R0);c.lineTo(R0*1.84,R0);c.stroke();
- /* cardinal N */
- const nx=R0+si*(R0*.82),ny=R0-co*(R0*.82);c.fillStyle=dark?'#F2EFE9':'#141413';c.font=`600 ${round(8.5*dpr)}px "JetBrains Mono",monospace`;c.textAlign='center';c.textBaseline='middle';c.fillText('N',nx,ny);
- /* islands + harbor pier dot */
- for(const o of isles.values()){const[ix,iy]=toR(o.x,o.z);if(hypot(ix-R0,iy-R0)>R0+o.r*sc)continue;c.fillStyle=found.has(ikey(o))?'rgba(24,169,87,0.58)':dark?'rgba(214,206,188,0.38)':'rgba(92,90,84,0.34)';c.beginPath();c.arc(ix,iy,max(3*dpr,o.r*sc),0,2*PI);c.fill();
-  const[dx,dy]=toR(o.dockX,o.dockZ);c.fillStyle='#FF4D1C';c.beginPath();c.arc(dx,dy,2.3*dpr,0,2*PI);c.fill();}
- /* ramps */
+ c.beginPath();c.moveTo(R0,R0*.12);c.lineTo(R0,R0*1.88);c.moveTo(R0*.12,R0);c.lineTo(R0*1.88,R0);c.stroke();
+ /* Forward FOV sight wedge */
+ c.fillStyle=dark?'rgba(242,239,233,0.08)':'rgba(20,40,52,0.07)';
+ c.beginPath();c.moveTo(R0,R0);c.arc(R0,R0,R0*.88,-PI*.5-.46,-PI*.5+.46);c.closePath();c.fill();
+ /* True coastline islands from global spec() grid (+ red keep-out ring during races!) */
+ const ci0=floor(rpx/CELL),cj0=floor(rpz/CELL),cr=Math.ceil((rng+180)/CELL);
+ for(let ci=ci0-cr;ci<=ci0+cr;ci++)for(let cj=cj0-cr;cj<=cj0+cr;cj++){
+  const o=spec(ci,cj);if(!o)continue;
+  const[ix,iy]=toR(o.x,o.z);if(hypot(ix-R0,iy-R0)>R0+o.r*1.4*sc)continue;
+  const disc=found.has(ci+','+cj);
+  coastPath(c,o,toR,16,0);
+  c.fillStyle=disc?'rgba(32,148,84,0.72)':dark?'rgba(156,166,158,0.52)':'rgba(112,126,118,0.48)';c.fill();
+  c.strokeStyle='#d7b87e';c.lineWidth=max(1.2*dpr,2.2*dpr*(rng<400?1.3:.8));c.stroke();
+  if(MP.on){coastPath(c,o,toR,16,9.5);c.strokeStyle='rgba(255,68,38,0.68)';c.lineWidth=1.1*dpr;c.setLineDash([3*dpr,3*dpr]);c.stroke();c.setLineDash([]);}
+  const[dx,dy]=toR(o.dockX,o.dockZ);c.fillStyle='#FF4D1C';c.beginPath();c.arc(dx,dy,2.3*dpr,0,2*PI);c.fill();
+ }
+ /* ramps & buoys */
  c.fillStyle=dark?'#F2EFE9':'#141413';for(const r of ramps){const[rx,ry]=toR(r.x,r.z);if(hypot(rx-R0,ry-R0)<R0){c.fillRect(rx-2.2*dpr,ry-2.2*dpr,4.4*dpr,4.4*dpr);}}
- /* buoys */
  for(const b of buoys){const[ux,uy]=toR(b.x,b.z);if(hypot(ux-R0,uy-R0)<R0){c.fillStyle=b.redSide?'#FF4D1C':'#18A957';c.beginPath();c.arc(ux,uy,1.8*dpr,0,2*PI);c.fill();}}
- /* remote multiplayer players (boats + on-foot captains, clamped to radar rim!) */
- if(mpNet.isActive())for(const[,p]of mpNet.getPeers()){if(!p.validOut)continue;const q=p.out,rf=(q.flags&FLAG_ON_FOOT)!==0;let[gx,gy]=toR(rf?q.px:q.bx,rf?q.pz:q.bz),dx=gx-R0,dy=gy-R0,d=hypot(dx,dy),lim=R0*.88;if(d>lim){gx=R0+dx/d*lim;gy=R0+dy/d*lim;}c.fillStyle=PEER_COLORS[clamp(q.colorIdx|0,0,PEER_COLORS.length-1)];c.beginPath();c.arc(gx,gy,3.6*dpr,0,2*PI);c.fill();c.strokeStyle='#fff';c.lineWidth=1.1*dpr;c.stroke();}
- /* beacon (clamped to rim) */
- {let[bx,by]=toR(bea.position.x,bea.position.z),dx=bx-R0,dy=by-R0,d=hypot(dx,dy),lim=R0*.84;if(d>lim){bx=R0+dx/d*lim;by=R0+dy/d*lim;}
-  c.fillStyle=goldBeacon?'#FFC830':dark?'#FF5A2B':'#FF4D1C';c.beginPath();c.moveTo(bx,by-4.6*dpr);c.lineTo(bx+4*dpr,by);c.lineTo(bx,by+4.6*dpr);c.lineTo(bx-4*dpr,by);c.closePath();c.fill();}
+ /* full race route line & numbered gates */
+ if(MP.on)drawRaceRoute(c,toR,dpr,true);
+ else{
+  /* single free-roam beacon (clamped to rim) */
+  let[bx,by]=toR(bea.position.x,bea.position.z),dx=bx-R0,dy=by-R0,d=hypot(dx,dy),lim=R0*.84;if(d>lim){bx=R0+dx/d*lim;by=R0+dy/d*lim;}
+  c.fillStyle=goldBeacon?'#FFC830':'#FF4D1C';c.beginPath();c.moveTo(bx,by-5*dpr);c.lineTo(bx+4.4*dpr,by);c.lineTo(bx,by+5*dpr);c.lineTo(bx-4.4*dpr,by);c.closePath();c.fill();c.strokeStyle='#fff';c.lineWidth=dpr;c.stroke();
+ }
+ /* remote multiplayer players (directional arrows, clamped to rim!) */
+ if(mpNet.isActive())for(const[,p]of mpNet.getPeers()){if(!p.validOut)continue;const q=p.out,rf=(q.flags&FLAG_ON_FOOT)!==0;let[gx,gy]=toR(rf?q.px:q.bx,rf?q.pz:q.bz),dx=gx-R0,dy=gy-R0,d=hypot(dx,dy),lim=R0*.86;if(d>lim){gx=R0+dx/d*lim;gy=R0+dy/d*lim;}drawArrow(c,gx,gy,ch-(rf?q.pyaw:q.bh),4.5*dpr,PEER_COLORS[clamp(q.colorIdx|0,0,PEER_COLORS.length-1)],'#fff');}
  /* boat icon on radar while exploring on foot */
- if(onFoot){const[bx2,by2]=toR(S.x,S.z);c.fillStyle='#18A957';c.beginPath();c.arc(bx2,by2,3.4*dpr,0,2*PI);c.fill();c.strokeStyle='#fff';c.lineWidth=1.2*dpr;c.stroke();}
+ if(onFoot){const[bx2,by2]=toR(S.x,S.z);c.fillStyle='#18A957';c.beginPath();c.arc(bx2,by2,3.8*dpr,0,2*PI);c.fill();c.strokeStyle='#fff';c.lineWidth=1.2*dpr;c.stroke();}
  /* player boat / explorer arrow */
- c.save();c.translate(R0,R0);c.rotate(ch-(onFoot?footYaw:S.h));c.fillStyle=dark?'#F2EFE9':'#141413';c.beginPath();c.moveTo(0,-5.5*dpr);c.lineTo(3.8*dpr,4.5*dpr);c.lineTo(0,2.2*dpr);c.lineTo(-3.8*dpr,4.5*dpr);c.closePath();c.fill();c.restore();
- c.restore();}
+ drawArrow(c,R0,R0,ch-(onFoot?footYaw:S.h),5.8*dpr,dark?'#F2EFE9':'#141413',dark?'#141413':'#fff');
+ /* cardinal N + range scale */
+ const nx=R0+si*(R0*.82),ny=R0-co*(R0*.82);c.fillStyle=dark?'#fff':'#141413';c.font=`700 ${round(8.5*dpr)}px "JetBrains Mono",monospace`;c.textAlign='center';c.textBaseline='middle';c.fillText('N',nx,ny);
+ c.fillStyle=dark?'rgba(242,239,233,0.72)':'rgba(20,30,36,0.76)';c.font=`600 ${round(6.8*dpr)}px "JetBrains Mono",monospace`;c.fillText(rng+'M · MAP',R0,px-8*dpr);
+ c.restore();
+ if(mapOpen)drawFullMap();}
+function drawFullMap(){
+ if(!mapCv||!mapX||!mapOpen)return;
+ const rect=mapCv.getBoundingClientRect();if(rect.width<10||rect.height<10)return;
+ const dpr=min(devicePixelRatio||1,2),pw=round(rect.width*dpr),ph=round(rect.height*dpr);
+ if(mapCv.width!==pw||mapCv.height!==ph){mapCv.width=pw;mapCv.height=ph;}
+ const c=mapX,cx=pw/2,cy=ph/2,sc=min(pw,ph)*.46/mapRange;
+ const rpx=(onFoot?footPos.x:S.x)+mapPanX,rpz=(onFoot?footPos.z:S.z)+mapPanZ;
+ /* North-Up nautical chart: +X right? Wait: atan2(look.x,look.z) has +Z forward (North), -X East in right-handed cam! Use standard consistent screen mapping: North (+Z) UP, East (-X) RIGHT! */
+ const toM=(wx,wz)=>[cx-(wx-rpx)*sc,cy-(wz-rpz)*sc];
+ const dark=document.documentElement.dataset.theme==='dark';
+ if($('map_rng'))$('map_rng').textContent=mapRange>=1000?(mapRange/1000).toFixed(1)+' KM':mapRange+' M';
+ if($('map_eye'))$('map_eye').textContent=MP.on?`RACE CHART · ${RACE_LEVELS[clamp(MP.level|0,0,3)].tag} · ISLANDS OFF-LIMITS`:'NAUTICAL CHART · NORTH UP';
+ if($('map_title'))$('map_title').textContent=onFoot&&footIsle?footIsle.name:'Solis Archipelago';
+ c.clearRect(0,0,pw,ph);
+ c.fillStyle=dark?'#0c1a25':'#cfe5ee';c.fillRect(0,0,pw,ph);
+ /* subtle lat/lon grid */
+ const gStep=mapRange>1800?500:250;
+ c.strokeStyle=dark?'rgba(180,220,240,0.09)':'rgba(20,56,74,0.10)';c.lineWidth=dpr;
+ const x0=floor((rpx-pw/(2*sc))/gStep)*gStep,x1=rpx+pw/(2*sc);
+ const z0=floor((rpz-ph/(2*sc))/gStep)*gStep,z1=rpz+ph/(2*sc);
+ c.beginPath();
+ for(let gx=x0;gx<=x1;gx+=gStep){const[sx]=toM(gx,rpz);c.moveTo(sx,0);c.lineTo(sx,ph);}
+ for(let gz=z0;gz<=z1;gz+=gStep){const[,sy]=toM(rpx,gz);c.moveTo(0,sy);c.lineTo(pw,sy);}
+ c.stroke();
+ /* every island in chart bounds from global spec() grid */
+ const ci0=floor(rpx/CELL),cj0=floor(rpz/CELL),cr=Math.ceil((max(pw,ph)/(2*sc)+200)/CELL);
+ for(let ci=ci0-cr;ci<=ci0+cr;ci++)for(let cj=cj0-cr;cj<=cj0+cr;cj++){
+  const o=spec(ci,cj);if(!o)continue;
+  const[ix,iy]=toM(o.x,o.z);
+  if(ix<-120*dpr||ix>pw+120*dpr||iy<-120*dpr||iy>ph+120*dpr)continue;
+  const disc=found.has(ci+','+cj);
+  /* shallow reef halo */
+  coastPath(c,o,toM,28,22);c.fillStyle=dark?'rgba(32,120,136,0.22)':'rgba(64,178,192,0.25)';c.fill();
+  /* true island land + sand beach border */
+  coastPath(c,o,toM,28,0);
+  c.fillStyle=disc?'rgba(38,148,88,0.82)':dark?'rgba(128,142,134,0.68)':'rgba(132,146,136,0.62)';c.fill();
+  c.strokeStyle='#dfc082';c.lineWidth=2.6*dpr;c.stroke();
+  if(MP.on){coastPath(c,o,toM,28,9.5);c.strokeStyle='rgba(255,68,38,0.82)';c.lineWidth=1.5*dpr;c.setLineDash([5*dpr,4*dpr]);c.stroke();c.setLineDash([]);}
+  const[dx,dy]=toM(o.dockX,o.dockZ);c.fillStyle='#FF4D1C';c.beginPath();c.arc(dx,dy,3.2*dpr,0,2*PI);c.fill();
+  c.fillStyle=dark?'#f2efe9':'#141413';c.font=`600 ${round(9.5*dpr)}px "JetBrains Mono",monospace`;c.textAlign='center';c.textBaseline='middle';
+  c.fillText(o.name,ix,iy);
+ }
+ /* loaded shop/chest markers */
+ for(const o of isles.values())if(o.spots){
+  for(const sp of o.spots){
+   if(sp.type==='rest')continue;
+   if(sp.type==='chest'&&looted.has(sp.id))continue;
+   if(sp.type==='lookout'&&lookouts.has(sp.id))continue;
+   const[sx,sy]=toM(sp.x,sp.z);
+   if(sx<0||sx>pw||sy<0||sy>ph)continue;
+   c.fillStyle=sp.type==='chest'?'#ffc830':sp.type==='lookout'?'#42c5ff':'#f2efe9';
+   c.beginPath();c.arc(sx,sy,2.4*dpr,0,2*PI);c.fill();
+  }
+ }
+ /* ramps & buoys */
+ c.fillStyle=dark?'#f2efe9':'#141413';
+ for(const r of ramps){const[rx,ry]=toM(r.x,r.z);if(rx>=0&&rx<=pw&&ry>=0&&ry<=ph)c.fillRect(rx-3*dpr,ry-3*dpr,6*dpr,6*dpr);}
+ if(MP.on)drawRaceRoute(c,toM,dpr,true);
+ else{
+  const[bx,by]=toM(bea.position.x,bea.position.z);
+  c.fillStyle=goldBeacon?'#FFC830':'#FF4D1C';
+  c.beginPath();c.moveTo(bx,by-7*dpr);c.lineTo(bx+6*dpr,by);c.lineTo(bx,by+7*dpr);c.lineTo(bx-6*dpr,by);c.closePath();c.fill();c.strokeStyle='#fff';c.lineWidth=1.4*dpr;c.stroke();
+ }
+ /* remote friends with names */
+ if(mpNet.isActive())for(const[,p]of mpNet.getPeers()){
+  if(!p.validOut)continue;const q=p.out,rf=(q.flags&FLAG_ON_FOOT)!==0;
+  const[gx,gy]=toM(rf?q.px:q.bx,rf?q.pz:q.bz),col=PEER_COLORS[clamp(q.colorIdx|0,0,PEER_COLORS.length-1)];
+  drawArrow(c,gx,gy,-(rf?q.pyaw:q.bh),6.5*dpr,col,'#fff');
+  c.fillStyle=dark?'#fff':'#141413';c.font=`600 ${round(8.5*dpr)}px "JetBrains Mono",monospace`;c.textAlign='center';c.textBaseline='bottom';
+  c.fillText(String(p.name||'Sailor').slice(0,12),gx,gy-8*dpr);
+ }
+ if(onFoot){const[bx2,by2]=toM(S.x,S.z);c.fillStyle='#18A957';c.beginPath();c.arc(bx2,by2,4.5*dpr,0,2*PI);c.fill();c.strokeStyle='#fff';c.lineWidth=1.4*dpr;c.stroke();}
+ /* local player */
+ const[px0,py0]=toM(onFoot?footPos.x:S.x,onFoot?footPos.z:S.z);
+ drawArrow(c,px0,py0,-(onFoot?footYaw:S.h),7.5*dpr,dark?'#f2efe9':'#141413',dark?'#141413':'#fff');
+ /* North compass rose */
+ c.fillStyle=dark?'#f2efe9':'#141413';c.font=`700 ${round(11*dpr)}px "JetBrains Mono",monospace`;c.textAlign='center';c.textBaseline='middle';
+ c.fillText('N',pw-22*dpr,18*dpr);
+ drawArrow(c,pw-22*dpr,34*dpr,0,6.5*dpr,'#ff4d1c','#fff');}
+radC.onclick=e=>{e.stopPropagation();start();toggleMapUI();};
+if($('map_x'))$('map_x').onclick=()=>toggleMapUI(false);
+if($('map_ov'))$('map_ov').addEventListener('click',e=>{if(e.target===$('map_ov'))toggleMapUI(false);});
+if($('map_zin'))$('map_zin').onclick=()=>{mapRange=max(320,round(mapRange*.7));drawFullMap();};
+if($('map_zout'))$('map_zout').onclick=()=>{mapRange=min(4200,round(mapRange*1.4));drawFullMap();};
+if($('map_ctr'))$('map_ctr').onclick=()=>{mapPanX=0;mapPanZ=0;drawFullMap();};
+if(mapCv){
+ mapCv.addEventListener('pointerdown',e=>{mapDrag={x:e.clientX,y:e.clientY,px:mapPanX,pz:mapPanZ};mapCv.setPointerCapture(e.pointerId);});
+ mapCv.addEventListener('pointermove',e=>{if(!mapDrag)return;const rect=mapCv.getBoundingClientRect(),sc=min(rect.width,rect.height)*.46/mapRange;mapPanX=mapDrag.px+(e.clientX-mapDrag.x)/sc;mapPanZ=mapDrag.pz+(e.clientY-mapDrag.y)/sc;drawFullMap();});
+ mapCv.addEventListener('pointerup',()=>{mapDrag=null;});mapCv.addEventListener('pointercancel',()=>{mapDrag=null;});
+ mapCv.addEventListener('wheel',e=>{e.preventDefault();mapRange=clamp(round(mapRange*(e.deltaY>0?1.18:.85)),320,4200);drawFullMap();},{passive:false});
+}
+addEventListener('keydown',e=>{if(e.code==='Tab'&&started){e.preventDefault();toggleMapUI();}});
 R.domElement.addEventListener('webglcontextlost',()=>toast('Graphics reset'));
 R.domElement.addEventListener('webglcontextrestored',()=>{dirty=true;setTime(tod);});
 /* ===== wind: panel, gust streaks, palm sway, flag flutter, boat drift, sound ===== */
