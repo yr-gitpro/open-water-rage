@@ -4,7 +4,17 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
+## 2026-12-25 — Fix NPC prop-holding & rest hands + Pass 3 ALU shader polish (PR)
+- **Branch:** `fix/npc-holding-ik-and-pass3` (opened as Pull Request into `main`)
+- **What changed:**
+  - `src/engine/npcs.js`: Replaced independent prop trajectories + hardcoded RPM Euler rest offsets with always-on, damped local-space 3D hand targets (`_curL`/`_curR`) and neutral wrist resets (`q0.handL`/`q0.handR`). Locked held props (`pitcher`, `wrench`, `rodGrp`) directly onto the live `handR` palm via `worldToLocal` while held, then set them smoothly down on the counter while both hands ease to natural relaxed counter-edge rest (`±0.20, 1.08, 0.40`). Fixed elbow pole vectors (`±0.42, -0.82, -0.35`) to stop outward chicken-wing twists and keep arms comfortable inside reach.
+  - `src/game/openWater.js`: Added ALU-only `enhanceCrewMaterial` upgrades (gradual dry-sand dusting on lower legs/shoes via `uSandDust` that washes off in water, sunlit backlit skin subsurface scattering rim, and subtle grazing fabric sheen — zero extra meshes/texture fetches); upgraded `rockM` wet zone with subtle intertidal algae/olive-slate tinting (`shale_wet_v2`); added lightweight sunlit backlit translucency (`swaySSS`) to `bushM` and `hardCanopyM`.
+  - `src/shaders/ocean.js`: Added a single-sample cheap `vn()` soft cloud horizon tint inside `fastSkyRefl` for `Low` detail (`detail <= 3.5`) so reflected skies aren't flat gradients.
+  - `AGENTS.md`: Updated workflow rule to always push to a feature branch and open a Pull Request detailing what changed and why.
+- **Why:** Fix NPCs failing to actually grip props and holding hands awkwardly after finishing tasks (as reported in testing), complete Pass 3 with zero extra render passes or `PointLight` loops, and switch to Pull Requests so every change and its rationale are easy to inspect on GitHub.
+
 ## 2026-12-25 — Fix pendant lamp cones & Pass 2: living NPCs, skiffs, fish, and shorebirds
+- **Commit:** `9ca85d7`
 - **Branch:** `main`
 - **What changed:**
   - `src/engine/props.js`: Removed the hard-edged additive `lampConeG` / `lampConeM` light-ray cone meshes from hanging pendant lamps in the café, boatyard, and bike shop while keeping the glowing bulbs, backlit signs, and warm `shopLight` / `cafeLight` illumination intact (also trims transparent cone overdraw/draw calls).

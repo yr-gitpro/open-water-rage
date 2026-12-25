@@ -173,6 +173,11 @@ vec3 fastSkyRefl(vec3 d){
   float k=smoothstep(.46,.76,n);
   vec3 cc=mix(mix(zen,hor,.55)*.78,hor*.32+sunC*1.12,clamp(n*1.3,0.,1.));
   c=mix(c,cc*(1.-night*.82),k*smoothstep(0.,.18,d.y)*.82);
+ }else if(d.y>0.04){
+  vec2 p=d.xz/(d.y+.22)*1.25+vec2(t*.008,t*.004);
+  float n=vn(p);
+  float k=smoothstep(.50,.82,n);
+  c=mix(c,mix(hor,sunC,.28)*(1.-night*.82),k*smoothstep(.04,.22,d.y)*.52);
  }
  return c;
 }

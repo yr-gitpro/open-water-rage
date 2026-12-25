@@ -4,16 +4,17 @@
 - **Live Site:** `https://yr-gitpro.github.io/open-water-rage/` (GitHub Pages via `.github/workflows/deploy.yml`)
 - **Config:** Keep `base: './'` in `vite.config.js` so relative asset paths continue working on GitHub Pages.
 
-## Push Logging Rule (Required on Every Push)
-1. Before every push, prepend a new entry to `CHANGELOG.md` recording:
-   - Date and commit title
+## Pull Request & Push Logging Rule (Required on Every Change)
+1. **Always use a feature branch and open a Pull Request** (never push directly to `main` unless explicitly asked). Include clear **What changed**, **Why**, and **Verification** notes in the PR description so every change is reviewable on GitHub.
+2. Before pushing the branch, prepend a new entry to `CHANGELOG.md` recording:
+   - Date and commit/PR title
    - Branch
    - **What changed** (files/behavior added, updated, or removed)
    - **Why** (the reason or goal for the change)
-   - Verification notes (build/deploy status as available)
-2. Write commit messages with both a concise summary subject and a body explaining **what** changed and **why**.
-3. Run `npm run build` locally before pushing code changes (on Windows PowerShell where `npm.ps1` is blocked, use `npm.cmd`).
-4. After pushing to `main`, monitor the GitHub Actions deployment workflow and report the result and any changes to the user.
+   - Verification notes (build/deploy/perf status as available)
+3. Write commit messages with both a concise summary subject and a body explaining **what** changed and **why**.
+4. Run `npm run build` locally before pushing code changes (on Windows PowerShell where `npm.ps1` is blocked, use `npm.cmd`).
+5. Keep the PR open for review unless the user asks to merge it; note that GitHub Pages deploys from `main` once the PR is merged.
 
 ## Character Architecture (Keep Intact Unless Explicitly Requested)
 - `src/game/openWater.js`: Online Captain GLB (`readyplayer.me.glb` + retargeted `Xbot.glb`) with original `enhanceCrewMaterial` PBR and waterline wetness (do not add extra hair/collar/cloth meshes).
