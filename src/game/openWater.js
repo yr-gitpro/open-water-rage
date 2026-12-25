@@ -864,17 +864,49 @@ let bushM=M('#ffffff',.68,0,{map:palmFrondTex,normalMap:palmFrondNormal,normalSc
 const hardCanopyM=M('#ffffff',.70,0,{map:canopyTex,normalMap:canopyNormal,normalScale:new T.Vector2(.8,.8),alphaTest:.34,vertexColors:true,side:T.DoubleSide});
 /* True 3D individual grass blades — pure smooth PBR geometry with vertex colors, zero cardboard alpha-card seams! */
 const grassTuftM=M('#ffffff',.78,0,{vertexColors:true,side:T.DoubleSide});
-let rockM=M('#eef1f4',.84,0,{map:rockTex,normalMap:rockNormal,normalScale:new T.Vector2(.68,.68),vertexColors:true});
+/* Seamless speckled coastal granite albedo + micro-bump normal (replaces wavy wood-bark rock_albedo.webp!) */
+const _grSize=256,_grH=new Float32Array(_grSize*_grSize);
+const graniteTex=tex((g,w,h)=>{
+ const img=g.createImageData(w,h),d=img.data;
+ const h2=(x,y)=>{const s=sin(((x%w)+w)%w*127.1+((y%h)+h)%h*311.7)*43758.5453;return s-floor(s);};
+ const vN=(x,y,sc)=>{const X=x/sc,Y=y/sc,ix=floor(X),iy=floor(Y),fx=X-ix,fy=Y-iy,u=fx*fx*(3-2*fx),v=fy*fy*(3-2*fy),p=max(1,round(w/sc));const q=(a,b)=>h2(((a%p)+p)%p,((b%p)+p)%p);return(q(ix,iy)*(1-u)+q(ix+1,iy)*u)*(1-v)+(q(ix,iy+1)*(1-u)+q(ix+1,iy+1)*u)*v;};
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const m1=vN(x,y,32),m2=vN(x,y,16),m3=vN(x,y,6),gr=h2(x,y);
+  const speck=gr>.90?.22:(gr<.11?-.20:(gr-.5)*.08);
+  const lic=m1>.68&&m2>.52?.06:0;
+  const val=clamp(.58+(m1-.5)*.22+(m2-.5)*.16+(m3-.5)*.10+speck,.22,.90);
+  _grH[y*w+x]=val;
+  const k=(y*w+x)*4;
+  d[k]=round(clamp(val*255*(.99+lic*.3),0,255));
+  d[k+1]=round(clamp(val*255*(.98+lic*.8),0,255));
+  d[k+2]=round(clamp(val*255*(.95-lic*.2),0,255));
+  d[k+3]=255;
+ }
+ g.putImageData(img,0,0);
+},_grSize,_grSize,true);
+graniteTex.repeat.set(2,2);
+const graniteNormal=tex((g,w,h)=>{
+ const img=g.createImageData(w,h),d=img.data;
+ const at=(x,y)=>_grH[(((y%h)+h)%h)*w+(((x%w)+w)%w)];
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const dx=(at(x+1,y)-at(x-1,y))*3.2,dy=(at(x,y+1)-at(x,y-1))*3.2;
+  const l=Math.hypot(dx,dy,1)||1,k=(y*w+x)*4;
+  d[k]=round((-dx/l*.5+.5)*255);d[k+1]=round((-dy/l*.5+.5)*255);d[k+2]=round((1/l*.5+.5)*255);d[k+3]=255;
+ }
+ g.putImageData(img,0,0);
+},_grSize,_grSize,false);
+graniteNormal.repeat.set(2,2);
+let rockM=M('#e6e4de',.86,0,{map:graniteTex,normalMap:graniteNormal,normalScale:new T.Vector2(.85,.85),vertexColors:true});
 rockM.onBeforeCompile=sh=>{
  sh.vertexShader='varying float vRkY;\n'+sh.vertexShader.replace(
   '#include <project_vertex>',
   '#include <project_vertex>\n#ifdef USE_INSTANCING\nvRkY=(modelMatrix*instanceMatrix*vec4(transformed,1.)).y;\n#else\nvRkY=(modelMatrix*vec4(transformed,1.)).y;\n#endif'
  );
  sh.fragmentShader='varying float vRkY;\n'+sh.fragmentShader
-  .replace('#include <color_fragment>','#include <color_fragment>\nfloat rkLum=dot(diffuseColor.rgb,vec3(.299,.587,.114));diffuseColor.rgb=mix(diffuseColor.rgb,vec3(rkLum*1.42),.78);float rkWet=1.-smoothstep(-0.08,.38,vRkY);float rkAlgae=smoothstep(.02,.18,vRkY)*(1.-smoothstep(.20,.42,vRkY));diffuseColor.rgb*=mix(vec3(1.),vec3(.58,.62,.58),rkWet*.46+rkAlgae*.16);')
-  .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.20,rkWet);');
+  .replace('#include <color_fragment>','#include <color_fragment>\nfloat rkWet=1.-smoothstep(-0.08,.38,vRkY);float rkAlgae=smoothstep(.02,.18,vRkY)*(1.-smoothstep(.20,.42,vRkY));diffuseColor.rgb*=mix(vec3(1.),vec3(.56,.60,.56),rkWet*.44+rkAlgae*.14);')
+  .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.22,rkWet);');
 };
-rockM.customProgramCacheKey=()=>'shale_granite_v4';
+rockM.customProgramCacheKey=()=>'shale_granite_v5';
 
 let isleShaderRef=null;
 const bonfireAssets=createBonfireAssets(ASSETS,U);
