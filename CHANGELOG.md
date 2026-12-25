@@ -4,8 +4,17 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
+## 2026-12-25 — Fix male NPC human GLB, barista arm poses/pitcher, granite rock look & OBB fit (PR #3)
+- **Branch:** `fix/male-npc-glb-barista-pose-granite-rocks` (auto-merged to `main`)
+- **What changed:**
+  - `src/engine/npcs.js`: Replaced failing `male` URLs (which had fallen back to the backwards green armored `Soldier.glb`!) with the verified CORS-safe pinned Ready Player Me `male.glb` (`@0eafdd9c4c10db079de2656c3eb59212a2fb7f63/public/male.glb`, 200 OK) and placed pinned `female.glb` first; added relaxed finger curl on GLB hands; stopped barista cross-chest/straight-arm zombie poses by keeping the non-working hand calmly at the counter edge (`±0.26, 1.04..1.08, 0.30..0.38`) and bending working arms closer; upgraded the espresso pitcher to brighter satin stainless (`#e2e8ec`, `roughness: 0.26`, `metalness: 0.62`, `1.22×` scale) so it reads clearly day and night.
+  - `src/game/openWater.js`: Desaturated and brightened `rockM` into cool sunlit coastal granite grey (`shale_granite_v4`, `normalScale: 0.68`) so rocks no longer read like dark mahogany wood grain at sunset; widened rock `OBB` half-extents from `0.92×` to `1.00×` so shoes never clip rock corners; tiled `terrazzoTex.repeat.set(3, 1)` so bar countertops don't stretch into horizontal stripes.
+  - `src/workers/terrain.worker.js`: Kept beach boulders slightly more natural (`0.65..2.05` scale) and widened harbor landing clearance (`vClear: 28`) so huge boulders don't crowd the boat beaching shore.
+- **Why:** Fixes the backwards green armored soldier shown in boatyard/bike shops, awkward barista crossed hands & dim pitcher, mahogany-wood-looking sunset rocks, and stretched café countertop textures caught in testing screenshots.
+
 ## 2026-12-25 — Fix coastal rock collider, faceted normals, and dark shading (PR #2)
-- **Branch:** `fix/coastal-rock-collider-and-shading` (auto-merged to `main`)
+- **Commit:** `da000ae` (merged from `fix/coastal-rock-collider-and-shading`)
+- **Branch:** `main`
 - **What changed:**
   - `src/game/openWater.js`: Replaced the undersized unrotated rock circle collider (`r = 0.84 * s`, `rTop = y + 0.74 * sy`) with a rotated `addOBBSurf` fitted directly to `rockG.boundingBox` (`hw`/`hd` scaled `0.92×`, offset center `_rkCX`/`_rkCZ`, exact `ryaw` matching `instArr`, `rTop = y + max.y * sy * 0.86`). Adjusted `rockM` base color (`#e8e3d9`), `normalScale` (`1.15`), and wet-zone height (`-0.08..0.38 m` with lighter `vec3(.58,.62,.58)` tint, `shale_wet_v3`) so dry beach rocks stay sunlit grey-tan instead of turning black-brown.
   - `src/engine/foliage.js`: Added position-keyed smooth normal welding inside `createCoastalRockGeo()` (since `IcosahedronGeometry` is non-indexed and previously produced harsh flat facets) while keeping exact strata UVs and vertex colors; lifted vertex AO (`creviceAO` `0.68..1.04`, `topLight` `0.78..1.05`) and computed `boundingBox`.

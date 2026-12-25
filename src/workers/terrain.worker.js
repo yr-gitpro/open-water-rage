@@ -196,8 +196,8 @@ self.onmessage = (e) => {
   const bushes = scatter(min(72, (o.r * 0.78) | 0), 0.12, 0.74, 0.90, 1.85, 0.88, -0.04, 25, 2.25, 16, 0.78);
   // True 3D curved grass blade clumps (strictly on grassy meadow terrain y >= 2.42)
   const grassTufts = scatter(min(220, (o.r * 2.4) | 0), 0.10, 0.76, 0.95, 1.75, 1.0, 0.0, 23, 2.42, 15, 0.68);
-  // Sculpted fractured coastal basalt boulders along shorelines & rocky ridges
-  const rocks = scatter(min(36, (o.r * 0.36) | 0), 0.80, 1.03, 0.70, 2.85, 0.74, -0.08, 21, -0.8, 18, 9);
+  // Sculpted fractured coastal granite boulders along shorelines & rocky ridges (clear of boat landing beach!)
+  const rocks = scatter(min(32, (o.r * 0.32) | 0), 0.80, 1.03, 0.65, 2.05, 0.74, -0.08, 28, -0.8, 18, 9);
 
   self.postMessage(
     { id, positions, normals, colors, uvs, indices, gridY, palms, hardwoods, bushes, grassTufts, rocks, ly: o.ly },
