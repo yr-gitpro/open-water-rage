@@ -4,8 +4,20 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
+## 2026-12-25 — Manual mouse-rotatable camera in all game modes (no auto-orbit) (PR #28)
+- **Branch:** `feat/manual-mouse-camera-all-modes` (auto-merged to `main`)
+- **What changed:**
+  - `src/game/openWater.js`:
+    - **Removed auto-rotation:** Deleted `if (!drag) orbitYaw += dt * .14` from boat camera mode 3 and renamed `'Orbit camera'` → `'Free camera · Drag to rotate'`.
+    - **360° mouse drag in ALL modes:** Enabled canvas drag rotation in **boat Chase (`mode 0`), High (`mode 1`), Helm first-person (`mode 2`, `±2.2 rad` yaw / `-0.40..0.78 rad` pitch), Free (`mode 3`)**, plus existing on-foot, bike, and beach-lounger views — works identically across single-player free-roam, multiplayer free-roam, and races.
+    - **Hold angle without fighting the mouse:** Paused bike & strafing auto-follow for `5.5 s` after manual drag (`camDragAt`), smoothly centered the boat target when looking sideways/rear (`cos(orbitYaw)`), ignored drag/wheel when pause/shop/map overlays are open, and added `grabbing` cursor feedback.
+    - **Mouse wheel zoom & double-click re-center:** Added smooth scroll zoom (`boatZoom`, `footZoom`, `restZoom`) and double-click canvas reset (`Camera centered`).
+  - `index.html`: Updated pause/start control hints to mention mouse drag rotation, scroll zoom, double-click center, and `Tab` map.
+- **Why:** Players previously could only drag the camera in boat mode 3 (which kept spinning automatically) or on foot, and wanted full manual mouse camera control across every game mode with zero automatic rotation.
+
 ## 2026-12-25 — Exciting race overhaul: 3D gates, rings, hazards, ramps, drafting, 4 formats, dynamic weather, tsunamis & L5 Impossible (PR #27)
-- **Branch:** `feat/race-tsunami-impossible-modes` (auto-merged to `main`)
+- **Commit:** `aebf668` (merged from `feat/race-tsunami-impossible-modes`)
+- **Branch:** `main`
 - **What changed:**
   - `src/shaders/ocean.js`: Added `uniform vec4 uTsunami` (`dirX, dirZ, crestPos, height`) with asymmetric steep breaking-front wave displacement (`tsuH`/`tsuSlope`), shore attenuation, vertex varying `vTsu`, and white breaking-foam crest rendering (`tsuCrest`). Zero cost in free-roam (`uTsunami.w == 0` early-outs).
   - `src/engine/multiplayer.js`: Extended `startRace(goTs, level, seq, mode)` / `raceGo` / `onRaceStart` to sync race format (`sprint`, `circuit`, `beacon`, `elim`) across all players.
