@@ -774,7 +774,43 @@ const signCache={};
 function signTex(title,sub,ac='#FF4D1C'){const k=title+'|'+sub+'|'+ac;if(signCache[k])return signCache[k];return signCache[k]=tex((g,w,h)=>{g.fillStyle='#161615';g.fillRect(0,0,w,h);g.strokeStyle='rgba(244,241,234,.22)';g.lineWidth=6;g.strokeRect(10,10,w-20,h-20);g.fillStyle=ac;g.fillRect(24,26,14,h-52);g.fillStyle='#F4F1EA';g.font='600 44px monospace';g.textBaseline='middle';g.fillText(title,56,h*.4);g.fillStyle='#B5B1A8';g.font='500 22px monospace';g.fillText(sub,56,h*.72);},512,128,true);}
 const sand=lin('#e8d29d'),wet=lin('#917a55'),grass=lin('#4f782e'),jungle=lin('#1b451a'),stone=lin('#756f66'),cliff=lin('#5c5750');
 const uSandH={value:sandHeight};
-const isleMat=new T.MeshStandardMaterial({vertexColors:true,map:sandTex,normalMap:sandNormal,normalScale:new T.Vector2(.88,.88),roughness:.92});
+/* One-time seamless 256×256 procedural fine coastal quartz sand (replaces corrugated wavy sand_albedo/normal.webp!) */
+const {fineSandTex,fineSandNormal}=(()=>{
+ const S=256,cv=document.createElement('canvas');cv.width=cv.height=S;
+ const cx=cv.getContext('2d'),img=cx.createImageData(S,S),d=img.data;
+ const hBuf=new Float32Array(S*S);
+ const hh=(x,y)=>{const xx=((x%S)+S)%S,yy=((y%S)+S)%S;const v=sin(xx*12.9898+yy*78.233)*43758.5453;return v-floor(v);};
+ const sn=(x,y,p)=>{const fx=x/p,fy=y/p,ix=floor(fx),iy=floor(fy),ux=fx-ix,uy=fy-iy;
+  const sx=ux*ux*(3-2*ux),sy=uy*uy*(3-2*uy),n=S/p|0;
+  const a=hh(ix%n,iy%n),b=hh((ix+1)%n,iy%n),c=hh(ix%n,(iy+1)%n),e=hh((ix+1)%n,(iy+1)%n);
+  return (a+(b-a)*sx)*(1-sy)+(c+(e-c)*sx)*sy;};
+ for(let y=0;y<S;y++)for(let x=0;x<S;x++){
+  const i=y*S+x,p=i*4;
+  const g1=hh(x,y),g2=sn(x,y,4),g3=sn(x,y,16),g4=sn(x,y,64);
+  /* Individual fine quartz, feldspar, pale shell & rare dark mica grains — ZERO wavy stripes! */
+  const speck=g1>.955?-.24:g1<.065?.10:0;
+  const lum=clamp(.90+(g1-.5)*.18+(g2-.5)*.10+(g3-.5)*.08+(g4-.5)*.06+speck,.60,1.08);
+  hBuf[i]=clamp(.5+(g1-.5)*.58+(g2-.5)*.28+(g3-.5)*.14,0,1);
+  d[p]=round(clamp(250*lum,0,255));
+  d[p+1]=round(clamp(242*lum,0,255));
+  d[p+2]=round(clamp(224*lum,0,255));
+  d[p+3]=255;
+ }
+ cx.putImageData(img,0,0);
+ const aT=new T.CanvasTexture(cv);aT.wrapS=aT.wrapT=T.RepeatWrapping;aT.repeat.set(3,3);aT.anisotropy=8;
+ const nCv=document.createElement('canvas');nCv.width=nCv.height=S;
+ const nCx=nCv.getContext('2d'),nImg=nCx.createImageData(S,S),nd=nImg.data;
+ for(let y=0;y<S;y++)for(let x=0;x<S;x++){
+  const l=hBuf[y*S+((x-1+S)%S)],r=hBuf[y*S+((x+1)%S)];
+  const u=hBuf[((y-1+S)%S)*S+x],dn=hBuf[((y+1)%S)*S+x];
+  const nx=(l-r)*2.1,ny=(u-dn)*2.1,nz=1,il=1/hypot(nx,ny,nz),p=(y*S+x)*4;
+  nd[p]=round((nx*il*.5+.5)*255);nd[p+1]=round((ny*il*.5+.5)*255);nd[p+2]=round((nz*il*.5+.5)*255);nd[p+3]=255;
+ }
+ nCx.putImageData(nImg,0,0);
+ const nT=new T.CanvasTexture(nCv);nT.wrapS=nT.wrapT=T.RepeatWrapping;nT.repeat.set(3,3);nT.anisotropy=8;
+ return{fineSandTex:aT,fineSandNormal:nT};
+})();
+const isleMat=new T.MeshStandardMaterial({vertexColors:true,map:fineSandTex,normalMap:fineSandNormal,normalScale:new T.Vector2(.46,.46),roughness:.94});
 const plasterM=M('#ffffff',.86,0,{map:plasterTex,normalMap:plasterNormal,normalScale:new T.Vector2(.75,.75)});
 const terraM=M('#ffffff',.74,0,{map:terraTex,normalMap:terraNormal,normalScale:new T.Vector2(1.0,1.0),side:T.DoubleSide});
 const pierWoodM=M('#ffffff',.78,0,{map:pierTex,normalMap:pierNormal,normalScale:new T.Vector2(.9,.9)});
@@ -785,76 +821,50 @@ const stoneM=M('#ffffff',.90,0,{map:stoneTex,normalMap:stoneNormal,normalScale:n
 const noiseT=(()=>{const d=new Uint8Array(262144);for(let i=0;i<d.length;i++)d[i]=random()*256;const t=new T.DataTexture(d,256,256,T.RGBAFormat);t.wrapS=t.wrapT=T.RepeatWrapping;t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=8;t.needsUpdate=true;return t;})();
 function sandShade(sh,P,flatExpr='0.'){
  sh.uniforms.nT={value:noiseT};
- sh.uniforms.uSandH=uSandH;
  sh.uniforms.uSunDir=U.sun;
  sh.uniforms.uSunCol=U.sunC;
  sh.uniforms.uNt=U.night;
- const fn='uniform sampler2D nT,uSandH;uniform vec3 uSunDir,uSunCol;uniform float uNt;float sN(vec2 p){return texture2D(nT,p/256.).r;}\n';
+ const fn='uniform sampler2D nT;uniform vec3 uSunDir,uSunCol;uniform float uNt;float sN(vec2 p){return texture2D(nT,p/256.).r;}\n';
  sh.fragmentShader=fn+sh.fragmentShader
  .replace('#include <color_fragment>',`#include <color_fragment>
  vec2 sp=${P}.xz;float sd=length(vViewPosition),sUltra=1.-smoothstep(1.2,11.,sd),sf=1.-smoothstep(4.5,24.,sd),sm=1.-smoothstep(16.,56.,sd);
  float sw=(1.-smoothstep(0.,.05,vColor.g-vColor.r))*smoothstep(.07,.13,vColor.r-vColor.b);
  float dryZone=smoothstep(.32,.76,${P}.y);
  float flt=clamp(${flatExpr},0.,1.);
- /* Fine 1.45m world tiling wind ripples, smoothly flattened wherever a hull/keel compacts the sand! */
- vec2 sUv=sp/1.45;
- float pomH=texture2D(uSandH,sUv).r;
- float pomShadow=1.;
- if(sw>.05&&sf>.02){
-  vec3 vWorld=normalize(cameraPosition-${P});
-  vec2 pDir=(vWorld.xz/max(.30,abs(vWorld.y)))*.020*sf*dryZone*(1.-flt*.92);
-  float layerD=1./6.,curD=0.,curH=pomH;
-  vec2 curUv=sUv;
-  for(int pi=0;pi<6;pi++){
-   if(curD>=1.-curH)break;
-   curUv-=pDir*layerD;
-   curH=texture2D(uSandH,curUv).r;
-   curD+=layerD;
-  }
-  sUv=curUv;pomH=curH;
-  /* Softened natural raking self-shadowing (zero harsh dark zebra stripes) */
-  vec2 lStep=(uSunDir.xz/max(.18,uSunDir.y))*.034*dryZone;
-  float hL1=texture2D(uSandH,sUv+lStep*.45).r;
-  float hL2=texture2D(uSandH,sUv+lStep).r;
-  float occ=clamp(max(hL1-pomH,hL2-pomH)*1.45,0.,.32);
-  pomShadow=1.-occ*(1.-uNt*.7)*sf*(1.-flt*.94);
- }
- /* Warm natural coastal sand color + multi-frequency quartz/mica/shell grains (kept inside trough!) */
- vec3 sc=vColor.rgb*vec3(.92,.88,.82)*mix(.64,1.,dryZone);
- sc*=.88+.16*sN(sp*.7)+.10*sN(sp*4.5);
- float ripH=mix(pomH,.56,flt*.92);
- sc*=mix(.90,1.06,ripH)*pomShadow;
- /* Freshly compacted subsurface sand inside carved boat trough reads subtly damp & dense */
- sc*=1.-flt*.12;
- float gUltra=sN(sp*460.),gFine=sN(sp*195.),gMed=sN(sp*68.);
- sc*=1.+(gUltra-.5)*.30*sUltra+(gFine-.5)*.28*sf+(gMed-.5)*.16*sm;
- float sk=sN(sp*240.);
- sc*=1.-.36*step(.93,sk)*sUltra;
- sc=mix(sc,vec3(.96,.92,.84),.58*step(sk,.045)*sUltra);
+ /* Pure fine isotropic coastal sand grain (zero corrugated zebra wave stripes!) */
+ vec3 sc=vColor.rgb*vec3(.96,.92,.85)*mix(.64,1.,dryZone);
+ /* Soft broad natural tonal variation (meters wide, never interferes with tracks or footprints) */
+ sc*=.90+.12*sN(sp*.38)+.09*sN(sp*1.65)+.06*sN(sp*5.8);
+ /* Compacted subsurface sand inside carved hull troughs & footprints reads slightly denser & damp */
+ sc*=1.-flt*.16;
+ float gUltra=sN(sp*480.),gFine=sN(sp*205.),gMed=sN(sp*72.);
+ sc*=1.+(gUltra-.5)*.32*sUltra+(gFine-.5)*.26*sf+(gMed-.5)*.14*sm;
+ float sk=sN(sp*260.);
+ /* Fine dark mica specks + pale crushed shell flecks */
+ sc*=1.-.34*step(.945,sk)*sUltra;
+ sc=mix(sc,vec3(.96,.93,.86),.54*step(sk,.042)*sUltra);
  diffuseColor.rgb=mix(diffuseColor.rgb,diffuse*sc,sw);`)
  .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
- float epsH=.009;
- float hX=texture2D(uSandH,sUv+vec2(epsH,0.)).r-texture2D(uSandH,sUv-vec2(epsH,0.)).r;
- float hZ=texture2D(uSandH,sUv+vec2(0.,epsH)).r-texture2D(uSandH,sUv-vec2(0.,epsH)).r;
- float reliefAmp=(.72*dryZone+.14)*sw*sm*(1.-flt*.92);
- vec2 microG=(vec2(sN(sp*320.),sN(sp*320.+41.7))-.5)*(.68*(1.-flt*.45))*sUltra+(vec2(sN(sp*140.),sN(sp*140.+19.3))-.5)*(.36*(1.-flt*.55))*sf;
- vec2 sg=vec2(hX,hZ)*reliefAmp*1.75+microG*sw;
- normal=normalize(normal-(viewMatrix*vec4(sg.x,0.,sg.y,0.)).xyz);`)
+ /* Fine granular micro-grain normals — crisp quartz texture at close range, smooth inside compacted hull beds! */
+ vec2 microG=(vec2(sN(sp*360.),sN(sp*360.+41.7))-.5)*(.82*(1.-flt*.42))*sUltra
+  +(vec2(sN(sp*155.),sN(sp*155.+19.3))-.5)*(.44*(1.-flt*.52))*sf
+  +(vec2(sN(sp*52.),sN(sp*52.+7.1))-.5)*(.16*(1.-flt*.65))*sm;
+ normal=normalize(normal-(viewMatrix*vec4(microG.x*sw,0.,microG.y*sw,0.)).xyz);`)
  .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
  roughnessFactor=mix(roughnessFactor,.11,sw*(1.-dryZone));
- roughnessFactor=mix(roughnessFactor,.78,sw*flt*.45);`)
+ roughnessFactor=mix(roughnessFactor,.74,sw*flt*.52);`)
  .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
  if(sw>.1&&sf>.04&&uNt<.5){
   vec3 vW2=normalize(cameraPosition-${P});
   /* Ultra-fine sunlit quartz micro-sparkles on dry sand */
-  float sparkSeed=fract(sin(dot(floor(sp*180.),vec2(127.1,311.7)))*43758.5453);
-  float viewGlint=fract(sin(dot(floor(sp*180.)+floor(vW2.xz*14.),vec2(269.5,183.3)))*43758.5453);
-  float glt=step(.985,sparkSeed)*step(.84,viewGlint)*sUltra*dryZone*(1.-uNt*2.);
+  float sparkSeed=fract(sin(dot(floor(sp*190.),vec2(127.1,311.7)))*43758.5453);
+  float viewGlint=fract(sin(dot(floor(sp*190.)+floor(vW2.xz*14.),vec2(269.5,183.3)))*43758.5453);
+  float glt=step(.983,sparkSeed)*step(.82,viewGlint)*sUltra*dryZone*(1.-uNt*2.);
   /* Warm golden-hour raking sun sheen across smooth wet/damp shoreline sand */
   vec3 hVec=normalize(vW2+uSunDir);
   float lowSun=clamp(1.-uSunDir.y*1.75,0.,1.);
   float wetSheen=pow(max(dot(vec3(0.,1.,0.),hVec),0.),26.)*(1.-dryZone)*.48*(.35+.65*lowSun)*(1.-uNt*2.);
-  totalEmissiveRadiance+=uSunCol*(glt*.62+wetSheen);
+  totalEmissiveRadiance+=uSunCol*(glt*.68+wetSheen);
  }`);}
 isleMat.onBeforeCompile=sh=>{isleShaderRef=sh;sh.uniforms.gD={value:grassD};sh.uniforms.uT=U.t;sh.uniforms.uW=U.windStr;sh.uniforms.rD={value:rockD};
  sh.vertexShader='varying vec3 vWP,vWN;\n'+sh.vertexShader.replace('#include <fog_vertex>','#include <fog_vertex>\nvWP=(modelMatrix*vec4(transformed,1.)).xyz;vWN=normalize(mat3(modelMatrix)*objectNormal);');
@@ -2419,7 +2429,7 @@ try{best=+localStorage.getItem('ow-air')||0;}catch(e){}
  function emitFx(x,y,z,vx,vy,vz,life,size,r,g,b,grav=0){const i=skIdx++%SMKP,d=skD[i];skP[i*3]=x;skP[i*3+1]=y;skP[i*3+2]=z;d.v.set(vx,vy,vz);d.l=d.m=life;d.g=grav;skS[i]=size;skC[i*3]=r;skC[i*3+1]=g;skC[i*3+2]=b;}
  /* realistic fiberglass crash visuals: curved plowed sand berm furrow + lofted bow gelcoat scuffs (NO flying bricks!) */
  const sandBermG=(()=>{const g=new T.TorusGeometry(1.68,.38,12,28,PI*1.12);g.rotateX(PI/2);g.rotateY(PI*.06);const p=g.attributes.position;for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i),a=Math.atan2(z,x),ef=clamp(sin(clamp((a+.18)/(PI+.36),0,1)*PI)*1.2,0,1);p.setXYZ(i,x*.86,max(-.1,y*.68*ef+sin(x*4.2)*.045*ef),z*1.12);}g.computeVertexNormals();return g;})();
- const sandBerm=new T.Mesh(sandBermG,M('#c8b082',.95,0,{map:sandTex,normalMap:sandNormal,normalScale:new T.Vector2(.8,.8)}));sandBerm.visible=false;sandBerm.receiveShadow=true;scene.add(sandBerm);
+ const sandBerm=new T.Mesh(sandBermG,M('#d2bc8e',.95,0,{map:fineSandTex,normalMap:fineSandNormal,normalScale:new T.Vector2(.45,.45)}));sandBerm.visible=false;sandBerm.receiveShadow=true;scene.add(sandBerm);
  const scuffTex=tex((g,w,h)=>{g.clearRect(0,0,w,h);for(let i=0;i<75;i++){const y=h*(.12+random()*.78),x0=random()*w*.25,x1=w*(.35+random()*.65);g.strokeStyle=i%3?`rgba(46,36,24,${.24+random()*.42})`:`rgba(128,108,78,${.2+random()*.32})`;g.lineWidth=1.5+random()*5;g.beginPath();g.moveTo(x0,y);g.bezierCurveTo(w*.35,y+random()*22-11,w*.65,y+random()*20-10,x1,y+random()*14-7);g.stroke();}const gr=g.createLinearGradient(0,0,w,0);gr.addColorStop(0,'rgba(0,0,0,0)');gr.addColorStop(.2,'rgba(0,0,0,1)');gr.addColorStop(.92,'rgba(0,0,0,1)');gr.addColorStop(1,'rgba(0,0,0,0)');g.globalCompositeOperation='destination-in';g.fillStyle=gr;g.fillRect(0,0,w,h);},256,128,true);
  scuffTex.wrapS=scuffTex.wrapT=T.ClampToEdgeWrapping;
  const scuffMat=new T.MeshBasicMaterial({map:scuffTex,transparent:true,opacity:.9,depthWrite:false,side:T.DoubleSide});
@@ -5668,7 +5678,7 @@ const trail=[],look=V3(0,0,0),fp=fg.attributes.position;
 let last=performance.now(),physAcc=0;
 const _eu=new T.Euler(),_tq=new T.Quaternion();
 /* ===== real sand: soft-round grains, keel furrow, crisp normal-mapped footprints, shallow water ripples/collars/droplets ===== */
-const NG=2200,gP=new Float32Array(NG*3).fill(-99),gSz=new Float32Array(NG).fill(.022),gA=new Float32Array(NG),gD=Array.from({length:NG},()=>({v:V3(0,0,0),l:0,m:1,g:0})),gG=new T.BufferGeometry();
+const NG=3600,gP=new Float32Array(NG*3).fill(-99),gSz=new Float32Array(NG).fill(.018),gA=new Float32Array(NG),gD=Array.from({length:NG},()=>({v:V3(0,0,0),l:0,m:1,g:0})),gG=new T.BufferGeometry();
 gG.setAttribute('position',new T.BufferAttribute(gP,3));
 gG.setAttribute('s',new T.BufferAttribute(gSz,1));
 gG.setAttribute('a',new T.BufferAttribute(gA,1));
@@ -5691,8 +5701,8 @@ const gM=new T.ShaderMaterial({
 });
 const gPts=new T.Points(gG,gM);gPts.renderOrder=4;gPts.frustumCulled=false;scene.add(gPts);
 let gi=0,trkX=0,trkZ=0,ftX=0,ftZ=0,ftSide=1,plow=0,sandList=0,listSide=1,sandG=null,lastX=0,lastZ=0;
-function sandGrain(x,y,z,vx,vy,vz,floor,size=.042){
- const i=gi++%NG,d=gD[i];gP.set([x,y,z],i*3);d.v.set(vx,vy,vz);d.l=d.m=.65+random()*.75;d.g=floor;gSz[i]=size*(.7+random()*.65);gA[i]=1;}
+function sandGrain(x,y,z,vx,vy,vz,floor,size=.030){
+ const i=gi++%NG,d=gD[i];gP.set([x,y,z],i*3);d.v.set(vx,vy,vz);d.l=d.m=.90+random()*1.25;d.g=floor;gSz[i]=size*(.65+random()*.75);gA[i]=1;}
 
 /* === HIGH-DEFINITION SPARKLING WATER DROPLET & SPLASH BEAD POOL (MATCHING REF PHOTO 2) === */
 const ND=950,drP=new Float32Array(ND*3).fill(-99),drA=new Float32Array(ND),drS=new Float32Array(ND),drK=new Float32Array(ND);
@@ -6045,7 +6055,7 @@ function stepCharEnvInteract(idx,o,active,dt,isAir){
 const dum=new T.Object3D();dum.rotation.order='YXZ';
 function decals(geo,mat,n){const m=new T.InstancedMesh(geo,mat,n);dum.scale.set(0,0,0);dum.updateMatrix();for(let i=0;i<n;i++){m.setMatrixAt(i,dum.matrix);m.setColorAt(i,new T.Color(1,1,1));}m.frustumCulled=false;m.receiveShadow=true;m.userData.i=0;m.userData.die=new Array(n).fill(Infinity);scene.add(m);return m;}
 function stamp(m,x,y,z,rx,ry,rz,sx,sz,wet){const i=m.userData.i++%m.count;dum.position.set(x,y,z);dum.rotation.set(rx,ry,rz);dum.scale.set(sx,1,sz);dum.updateMatrix();m.userData.die[i]=wet?time+7+random()*5:Infinity;m.setMatrixAt(i,dum.matrix);m.setColorAt(i,new T.Color().setScalar(wet?.65:1));m.instanceMatrix.needsUpdate=m.instanceColor.needsUpdate=true;}
-const clods=decals((()=>{const g=new T.DodecahedronGeometry(.07,0);g.scale(.95,.26,.90);return g;})(),new T.MeshStandardMaterial({color:lin('#d8c08e'),map:sandTex,roughness:1}),700);
+const clods=decals((()=>{const g=new T.DodecahedronGeometry(.07,0);g.scale(.95,.26,.90);return g;})(),new T.MeshStandardMaterial({color:lin('#d8c08e'),map:fineSandTex,roughness:1}),700);
 /* deformable sand: a fine 3D height-field that follows you, casts/receives real shadows & flattens wind ripples inside carved troughs */
 const DN=181,DC=.085,DH=90,DL=46,NN=DN*DN;
 function setAttrRange(attr,offset,count){if(attr.clearUpdateRanges){attr.clearUpdateRanges();if(count!==-1)attr.addUpdateRange(offset,count);}else if(attr.updateRange){attr.updateRange.offset=offset;attr.updateRange.count=count;}}
@@ -6139,6 +6149,12 @@ function stepSand(dt){
    for(let k=1;k<=n;k++){
     const px=trkX+(S.x-trkX)*k/n,pz=trkZ+(S.z-trkZ)*k/n;
     press(px,pz,S.h,1.22,.56,wetS?.082:.102,true);
+   }
+   /* Spill fine 3D glittering sand grains outward along the pushed-up berms even during slow manual pushes! */
+   for(let g=0;g<min(26,max(6,round(d*36)));g++){
+    const sdG=(g%2?1:-1)*(1.02+random()*.38),alongG=(random()-.5)*1.4;
+    const gx=S.x+fx*alongG+fz*sdG,gz=S.z+fz*alongG-fx*sdG,gy=sandSurfaceY(s.o,gx,gz);
+    sandGrain(gx,gy+.025,gz,fz*(sdG>.0?1:-1)*(.35+random()*.75)+fx*(random()-.5)*.45,.32+random()*.75,-fx*(sdG>.0?1:-1)*(.35+random()*.75)+fz*(random()-.5)*.45,gy-.01,.020+random()*.018);
    }
    if(random()<d*.45){const q=(random()<.5?-1:1)*(1.18+random()*.32),x=S.x+fz*q,z=S.z-fx*q,c=.45+random()*.75;stamp(clods,x,sandSurfaceY(s.o,x,z)+.008,z,(random()-.5)*.2,random()*3,(random()-.5)*.2,c,c,wetS);}
    trkX=S.x;trkZ=S.z;}
