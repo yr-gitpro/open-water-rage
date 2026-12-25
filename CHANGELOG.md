@@ -4,8 +4,18 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
+## 2026-12-25 — Replace corrugated sand textures with fine granular quartz sand & richer 3D sand particles (PR #11)
+- **Branch:** `fix/granular-beach-sand-no-ripples` (auto-merged to `main`)
+- **What changed:**
+  - `src/game/openWater.js`:
+    - Replaced `public/textures/sand_albedo.webp` / `sand_normal.webp` (which contained 14 baked corrugated sine-wave stripes!) on `isleMat`, `dM` (`sandMesh`), `sandBerm`, and `clods` with a seamless one-time `256×256` procedural **isotropic fine coastal quartz sand** albedo + Sobel grain bump normal (`fineSandTex` / `fineSandNormal`, zero repeating wave stripes, zero extra texture downloads or draw calls).
+    - Dropped the corrugated `uSandH` parallax wind-ripple overlay inside `sandShade` in favor of pure multi-frequency fine quartz/feldspar/shell/mica micro-grain speckles, crisp dry-sand sparkles, wet shoreline sheen, and `flatSand` compaction darkening (`1. - flt*.16`, `roughnessFactor` smoothed to `0.74`).
+    - Upgraded the dynamic 3D airborne sand particle pool (`gPts`: `NG 2200 → 3600` finer grains, default size `0.042 → 0.030`, settling life `0.65..1.40 s → 0.90..2.15 s`) and emitted fine grains spilling outward over the outer hull berms **even during slow manual rope/crew pushes** (previously `sp * 0.9 * dt * 60 | 0` emitted `0` grains below `~1.1 m/s`).
+- **Why:** Inspecting `sand_albedo.webp` and `sand_normal.webp` revealed baked corrugated sine-wave stripes across the entire beach that interfered with footprints, tire tracks, and boat troughs (note: the user's screenshot was also captured prior to PR #9 deploying).
+
 ## 2026-12-25 — Fix multiplayer Join hanging at "Joining <CODE>…" (PR #10)
-- **Branch:** `fix/multiplayer-join-timeout-handshake` (auto-merged to `main`)
+- **Commit:** `4a8b7e8` (merged from `fix/multiplayer-join-timeout-handshake`)
+- **Branch:** `main`
 - **What changed:**
   - `src/engine/multiplayer.js`:
     - Fixed critical join lifecycle bug: `active = true` was previously set on `peer.on('open')` **before** the guest's `hostConn` opened, which disabled both the connection timeout and the `peer.on('error')` (`peer-unavailable`, etc.) abort handler and locked `connecting = true` permanently. Guests now stay `active = false` until `hostConn` emits `'open'`, and timeout (`14 s`), `peer.on('error')`, `hostConn.once('close')`, `hostConn.once('error')`, and `iceconnectionstatechange === 'failed'` all check `!settled` and cleanly reset `connecting = false` with an actionable error message.
