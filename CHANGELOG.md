@@ -4,8 +4,20 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
+## 2026-12-25 — Fix tsunami wave buoyancy, sky-cycle GPU stalls & NaN safety (PR #29)
+- **Branch:** `fix/tsunami-buoyancy-sky-stability` (auto-merged to `main`)
+- **What changed:**
+  - `src/shaders/ocean.js` & `src/game/openWater.js`:
+    - **Smooth, surfable tsunami wall:** Widened the tsunami wave profile (front `160 → 460`, back `1650 → 2800`) in both GLSL `tsuH`/`tsuSlope` and JS `wave()`, tuned `L5 Imposs` chop/wall balance (`wave 1.85 → 1.05`, wall `9.2 m` at `20 m/s` every `16 s`, `L4 wave 2.15 → 1.45`), and tightened crest foam (`smoothstep(.52, .96, vTsu)`) to eliminate dark folded wave creases.
+    - **Fixed boat sinking inside the tsunami wall:** Raised tsunami `wv` clamp (`[-9,9]` → `[-16,24]`), progressive buoyancy (`imm` cap `5.5`, lift `115`), and max submersion clamp (`wy - 2.3` → `wy - 0.58`) so OW·01 visibly rides on top of the wave crest instead of getting buried inside it.
+    - **Fixed tsunami surge push & hull limits:** Applied the lateral wave push to `v`/`lat` (previously overwritten by `S.vx`/`S.vz`), clamped pitch (`±0.72`) and roll (`±0.68`), softened tsunami landing splash bursts, and added finite guards on `S.y`/`S.vy`/`S.p`/`S.r`/`v`/`lat`/`camY`.
+    - **Stopped Auto-Cycle sky & GPU PMREM stalls during races:** Guarded `todMode === 3` with `!MP.on` in `loop()` so races keep their locked Storm Night sky instead of overwriting it to daytime and rebuilding HDR PMREM cubemaps every `1.8 s` on `Ultra`; rebuild environment once on `race()` start and only trigger lightning when `U.night.value > .6`.
+    - **Hardened mini-radar (`drawRadar`):** Added finite fallback for `ch`, `rpx`, and `rpz` so compass `N`, coastlines, gates, hazards, friend arrows, and the tsunami crest line cannot vanish.
+- **Why:** In `L5 Imposs` screenshot, OW·01 was buried `2.3 m` inside the razor-steep tsunami wall with folded water creases, `↻` Auto-Cycle was overriding Storm Night and triggering heavy `1.8 s` GPU cubemap rebuilds on `Ultra`, and `#rad` icons disappeared on non-finite heading.
+
 ## 2026-12-25 — Manual mouse-rotatable camera in all game modes (no auto-orbit) (PR #28)
-- **Branch:** `feat/manual-mouse-camera-all-modes` (auto-merged to `main`)
+- **Commit:** `42c928c` (merged from `feat/manual-mouse-camera-all-modes`)
+- **Branch:** `main`
 - **What changed:**
   - `src/game/openWater.js`:
     - **Removed auto-rotation:** Deleted `if (!drag) orbitYaw += dt * .14` from boat camera mode 3 and renamed `'Orbit camera'` → `'Free camera · Drag to rotate'`.
