@@ -5548,15 +5548,25 @@ if(mob||'ontouchstart'in window){
 
 /* multiplayer race over the artifact room: all state travels as presence */
 /* === ZERO-LAG WEBRTC P2P MULTIPLAYER (FREE-ROAM BOAT/FOOT/BIKE + 2–4P RACES) === */
-const MP={on:false,hold:false,host:false,code:'',gates:[],g:0,go:0,t0:0,f:0,beep:0};
+const RACE_LEVELS=[
+ {name:'Easy',tag:'L1 EASY',gates:4,dMin:150,dMax:210,turn:.45,prize:250,fin:100},
+ {name:'Medium',tag:'L2 MED',gates:6,dMin:175,dMax:255,turn:.75,prize:500,fin:180},
+ {name:'Hard',tag:'L3 HARD',gates:8,dMin:210,dMax:300,turn:1.10,prize:900,fin:300},
+ {name:'Pro',tag:'L4 PRO',gates:10,dMin:240,dMax:340,turn:1.45,prize:1500,fin:450},
+];
+const MP={on:false,hold:false,host:false,code:'',gates:[],g:0,go:0,t0:0,f:0,beep:0,level:1,seq:0,totalGates:6,winnerName:'',winnerAnnounced:false,paid:false,results:new Map(),resOpen:false,resKey:'',ended:false};
+let mpSelLevel=1;
 const _mpTx={flags:0,gate:0,drink:0,sipping:0,bx:0,bz:0,bh:0,bvx:0,bvz:0,bAlt:0,bp:0,px:0,py:0,pz:0,pyaw:0,pspd:0,raceFinish:0};
 const _DRINK_IDX={coconut:1,mango:2,espresso:3,coldbrew:4};
 const _rmtMouth=V3(0,.104,.144);
 const remoteRigs=new Map();
 const rng=a=>()=>{let t=a+=0x6D2B79F5;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296;};
 const clear=(x,z)=>{const ci=floor(x/CELL),cj=floor(z/CELL);for(let i=ci-1;i<=ci+1;i++)for(let j=cj-1;j<=cj+1;j++){const o=spec(i,j);if(o&&hypot(x-o.x,z-o.z)<o.r*1.25+25)return false;}return true;};
-function course(code){const r=rng([...code].reduce((a,c)=>a*31+c.charCodeAt(0)|0,7)),g=[];let x=0,z=0,h=0;
- for(let n=0;n<6;n++)for(let i=0;i<60;i++){const a=h+(r()-.5)*(i<30?1.5:4),d=170+r()*90,nx=x+sin(a)*d,nz=z+cos(a)*d;if(clear(nx,nz)||i===59){x=nx;z=nz;h=a;g.push([x,z]);break;}}
+function course(code,level=1,seq=0){
+ const lv=RACE_LEVELS[clamp(level|0,0,RACE_LEVELS.length-1)];
+ const seed=([...code].reduce((a,c)=>a*31+c.charCodeAt(0)|0,7)+level*97+seq*313)|0;
+ const r=rng(seed),g=[];let x=0,z=0,h=0;
+ for(let n=0;n<lv.gates;n++)for(let i=0;i<60;i++){const a=h+(r()-.5)*(i<30?lv.turn*2:4),d=lv.dMin+r()*(lv.dMax-lv.dMin),nx=x+sin(a)*d,nz=z+cos(a)*d;if(clear(nx,nz)||i===59){x=nx;z=nz;h=a;g.push([x,z]);break;}}
  return g;}
 /* Clean lightweight boat shell template captured BEFORE async GLB crew loads — strip dummy procMen crew! */
 const ghost=boat.clone();ghost.visible=false;
@@ -5707,9 +5717,15 @@ function showMp(){
   const cnt=mpNet.getSummary().length,rtt=mpNet.getBestRtt();
   $('mpb').textContent=act?`⚑ ${cnt}${rtt?' · '+rtt+'ms':''}`:'⚑ Multi';
  }}
+function syncMpRaceButtons(){
+ const list=mpNet.getSummary(),isH=mpNet.isHost(),enough=list.length>=2;
+ if($('mplv')){$('mplv').hidden=!isH;Array.from($('mplv').children).forEach((b,i)=>b.classList.toggle('act',i===mpSelLevel));}
+ if($('mps')){$('mps').hidden=!(isH&&enough&&!MP.on);$('mps').textContent='Start race';}
+ if($('mpe')){$('mpe').hidden=!MP.on;$('mpe').textContent=isH?'End race':'Leave race';}
+ if($('race_end')){$('race_end').hidden=!MP.on;$('race_end').textContent=isH?'End race':'Leave race';}}
 function updateMpList(list){
  showMp();
- if($('mps'))$('mps').hidden=!(mpNet.isHost()&&list.length>=2);
+ syncMpRaceButtons();
  if(!$('mpwho'))return;
  $('mpwho').innerHTML=list.map(p=>{
   const c=PEER_COLORS[clamp(p.colorIdx|0,0,PEER_COLORS.length-1)];
@@ -5731,12 +5747,15 @@ const mpNet=createMultiplayerManager({
     else setTime(w.todMode);
    }
   }finally{_mpWorldSuppress=false;}},
- onRaceStart:(go,c)=>{if(c)MP.code=c;race(go);},
+ onRaceStart:(go,c,lv,seq)=>{if(c)MP.code=c;race(go,lv,seq);},
+ onRaceEnd:()=>{endRace(true,'Host ended the race');},
  onPeerRemove:(id,name,reason)=>{
   const r=remoteRigs.get(id);if(r){disposeRemoteRig(r);remoteRigs.delete(id);}
   if(name&&reason&&mpNet.isActive())toast(reason==='timeout'?`${name} disconnected.`:`${name} left the room.`);},
  onHostLeft:(name,reason)=>{
-  Object.assign(MP,{on:false,hold:false,host:false,code:'',go:0,f:0,g:0});
+  if($('race_res'))$('race_res').hidden=true;
+  Object.assign(MP,{on:false,hold:false,host:false,code:'',go:0,f:0,g:0,winnerName:'',winnerAnnounced:false,paid:false,resOpen:false,ended:false});
+  MP.results.clear();syncMpRaceButtons();
   bea.scale.setScalar(1);newBeacon();showMp();
   toast(reason==='timeout'?`Lost host (${name}) — returned to solo.`:'Host closed the room — returned to solo.');},
  onBump:(msg)=>{
@@ -5749,24 +5768,109 @@ const mpNet=createMultiplayerManager({
   shake=max(shake,min(.85,hit*.045));
   if(hit>2.6)thud(min(.85,hit/18));else if(hit>.8)scrape();},
 });
-function mark(){const q=MP.gates[MP.g];if(q)bea.position.set(q[0],0,q[1]);bea.scale.setScalar(MP.g===5?1.7:1);}
-function race(go){
+function mark(){const q=MP.gates[MP.g];if(q)bea.position.set(q[0],0,q[1]);bea.scale.setScalar(MP.g===MP.totalGates-1?1.7:1);}
+function collectRaceStandings(){
+ const rows=[];
+ const selfName=($('mpn')&&$('mpn').value.trim())||(mpNet.isHost()?'Host':'You');
+ rows.push({id:'me',name:selfName,colorIdx:mpNet.getColorIdx(),gate:MP.g,total:MP.totalGates,time:MP.f||0,self:true});
+ for(const[id,p]of mpNet.getPeers()){
+  const locked=MP.results.get(id);
+  const g=locked?MP.totalGates:(p.validOut?p.out.gate:0);
+  const tm=locked?locked.time:(p.validOut&&p.out.raceFinish>0?p.out.raceFinish:0);
+  rows.push({id,name:p.name||'Sailor',colorIdx:p.colorIdx,gate:g,total:MP.totalGates,time:tm,self:false});
+ }
+ rows.sort((a,b)=>{
+  if(a.time>0&&b.time>0)return a.time-b.time;
+  if(a.time>0)return -1;
+  if(b.time>0)return 1;
+  return b.gate-a.gate;
+ });
+ return rows;}
+function renderRaceResults(){
+ if(!$('race_res'))return;
+ const lv=RACE_LEVELS[clamp(MP.level|0,0,RACE_LEVELS.length-1)];
+ const rows=collectRaceStandings();
+ const key=`${MP.ended?1:0}:${MP.level}:${rows.map(r=>`${r.id}:${r.gate}:${r.time.toFixed(1)}`).join('|')}`;
+ if(MP.resOpen&&key===MP.resKey)return;
+ MP.resKey=key;
+ const win=rows.find(r=>r.time>0);
+ const allDone=rows.every(r=>r.time>0);
+ if($('rr_eye'))$('rr_eye').textContent=(MP.ended||allDone)?`${lv.tag} · FINAL STANDINGS`:`${lv.tag} · LIVE FINISH`;
+ if($('rr_title'))$('rr_title').textContent=win?(win.self?'You Win!':`${String(win.name).slice(0,14)} Wins!`):'Race Ended';
+ if($('rr_sub'))$('rr_sub').textContent=win?`${lv.name} · ${lv.gates} gates · Winner ${win.time.toFixed(1)}s`:`${lv.name} · ${lv.gates} gates · Back to free-roam`;
+ if($('rr_rows'))$('rr_rows').innerHTML=rows.map((r,i)=>{
+  const c=PEER_COLORS[clamp(r.colorIdx|0,0,PEER_COLORS.length-1)];
+  const rk=r.time>0?(i===0?'1ST':i===1?'2ND':i===2?'3RD':`${i+1}TH`):'—';
+  const tm=r.time>0?`${r.time.toFixed(1)}s`:`${r.gate}/${r.total}`;
+  return`<div class="rr_row${i===0&&r.time>0?' win':''}"><span class="rr_rk">${rk}</span><span class="rr_nm"><span class="mpdot" style="background:${c};width:7px;height:7px;border-radius:50%;display:inline-block"></span>${String(r.name).replace(/[<>&]/g,'')}${r.self?' (YOU)':''}</span><span class="rr_tm">${tm}</span></div>`;
+ }).join('');
+ const isH=mpNet.isHost(),canStart=isH&&mpNet.getSummary().length>=2;
+ if($('rr_again'))$('rr_again').hidden=!canStart;
+ if($('rr_next')){$('rr_next').hidden=!canStart;$('rr_next').textContent=MP.level<RACE_LEVELS.length-1?`Next: ${RACE_LEVELS[MP.level+1].name}`:'Replay L1';}
+ $('race_res').hidden=false;MP.resOpen=true;}
+function checkRaceStatus(){
+ if(!MP.on)return;
+ for(const[id,p]of mpNet.getPeers()){
+  if(p.validOut&&p.out.raceFinish>0&&!MP.results.has(id)){
+   MP.results.set(id,{time:p.out.raceFinish,name:p.name||'Sailor'});
+  }
+ }
+ if(MP.f>0&&!MP.results.has('me'))MP.results.set('me',{time:MP.f,name:'YOU'});
+ const rows=collectRaceStandings();
+ const win=rows.find(r=>r.time>0);
+ if(win&&!MP.winnerAnnounced){
+  MP.winnerAnnounced=true;MP.winnerName=win.self?'YOU':win.name;
+  chime(win.self?6:4);
+  if(AC&&!muted){tone(523,.0,.18,.12);tone(659,.14,.18,.12);tone(784,.28,.34,.14);}
+  if(win.self&&!MP.paid){
+   MP.paid=true;const lv=RACE_LEVELS[clamp(MP.level|0,0,RACE_LEVELS.length-1)];
+   cash+=lv.prize;save();toast(`🏆 YOU WIN ${lv.name}! ${win.time.toFixed(1)}s (+${fmtCash(lv.prize)})`);
+  }else{
+   toast(`🏆 ${win.name.toUpperCase()} WINS! (${win.time.toFixed(1)}s)`);
+  }
+  if(MP.f>0)renderRaceResults();
+ }else if(MP.resOpen){
+  renderRaceResults();
+ }
+ if(MP.f>0&&!MP.paid){
+  MP.paid=true;const lv=RACE_LEVELS[clamp(MP.level|0,0,RACE_LEVELS.length-1)];
+  cash+=lv.fin;save();
+ }
+ const allDone=rows.length>0&&rows.every(r=>r.time>0);
+ if(allDone&&!MP.ended){
+  MP.ended=true;renderRaceResults();
+ }}
+function race(go,level=mpSelLevel,seq=0){
  if(onFoot)exitFoot(true);
+ const lvIdx=clamp(level|0,0,RACE_LEVELS.length-1);
+ const lv=RACE_LEVELS[lvIdx];
+ mpSelLevel=lvIdx;
  MP.code=mpNet.getCode()||MP.code;
- Object.assign(MP,{go,gates:course(MP.code),g:0,f:0,on:true,hold:true,t0:performance.now()+3500,beep:0});
- const x=lane();Object.assign(S,{x,z:0,h:0,vx:0,vz:0,vy:0,p:0,pv:0,r:0,rv:0,air:0});S.y=S.pw=wave(x,0);camH=0;trail.length=0;mark();$('mpp').hidden=true;}
+ MP.results.clear();
+ Object.assign(MP,{go,level:lvIdx,seq:seq|0,totalGates:lv.gates,gates:course(MP.code,lvIdx,seq|0),g:0,f:0,on:true,hold:true,t0:performance.now()+3500,beep:0,winnerName:'',winnerAnnounced:false,paid:false,resOpen:false,resKey:'',ended:false});
+ const x=lane();Object.assign(S,{x,z:0,h:0,vx:0,vz:0,vy:0,p:0,pv:0,r:0,rv:0,air:0});S.y=S.pw=wave(x,0);camH=0;trail.length=0;mark();
+ if($('mpp'))$('mpp').hidden=true;
+ if($('race_res'))$('race_res').hidden=true;
+ syncMpRaceButtons();
+ toast(`${lv.tag} · ${lv.name} (${lv.gates} gates) · Prize ${fmtCash(lv.prize)}`);}
+function endRace(quiet=false,msgText=''){
+ if(!MP.on&&!MP.resOpen){if($('race_res'))$('race_res').hidden=true;return;}
+ MP.ended=true;
+ Object.assign(MP,{on:false,hold:false,g:0,f:0,go:0,resOpen:false});
+ MP.results.clear();
+ if($('race_res'))$('race_res').hidden=true;
+ $('msg').style.opacity=0;
+ bea.scale.setScalar(1);newBeacon();syncMpRaceButtons();
+ if(msgText)toast(msgText);else if(!quiet)toast('Returned to free-roam');}
 function reach(){if(!MP.on){combo=comboT>0?min(10,combo+1):1;comboT=30;bestCombo=max(bestCombo,combo);beacons++;score+=combo;const reward=(150+75*(combo-1))*(goldBeacon?3:1);cash+=reward;const wasGold=goldBeacon;boost=min(100,boost+24);save();chime(combo+(wasGold?2:0));toast(`${wasGold?'GOLD BEACON! ':''}+${fmtCash(reward)}${combo>1?' (×'+combo+')':''}`);newBeacon();return;}
  if(MP.hold||MP.f)return;chime();
- if(++MP.g<6){mark();toast('Gate '+MP.g+' of 6');}else{MP.f=(performance.now()-MP.t0)/1000;toast('Finished in '+MP.f.toFixed(1)+' s');}}
+ if(++MP.g<MP.totalGates){mark();toast(`Gate ${MP.g} of ${MP.totalGates}`);}
+ else{MP.f=(performance.now()-MP.t0)/1000;checkRaceStatus();renderRaceResults();}}
 function board(){
+ const lv=RACE_LEVELS[clamp(MP.level|0,0,RACE_LEVELS.length-1)];
  const t=MP.f||max(0,(performance.now()-MP.t0)/1000);
- const rows=[`<b>YOU</b> ${MP.g}/6${MP.f?' · '+MP.f.toFixed(1)+'s':''}`];
- for(const p of mpNet.getPeers().values()){
-  if(!p.validOut)continue;
-  const o=p.out,rf=o.raceFinish||0;
-  rows.push(`${String(p.name).replace(/[<>&]/g,'').slice(0,10)} ${o.gate}/6${rf?' · '+rf.toFixed(1)+'s':''}`);
- }
- return`<div class="st_h"><span class="led"></span>RACE · ${t.toFixed(1)}S</div>`+rows.join('<br>');}
+ const rows=collectRaceStandings().map((r,i)=>`${r.time>0?`${i+1}. `:''}${r.self?'<b>YOU</b>':String(r.name).replace(/[<>&]/g,'').slice(0,10)} ${r.gate}/${r.total}${r.time?' · '+r.time.toFixed(1)+'s':''}`);
+ return`<div class="st_h"><span class="led"></span>${lv.tag} · ${t.toFixed(1)}S</div>`+rows.join('<br>');}
 function findRemoteIsle(x,z){
  if(footIsle&&hypot(x-footIsle.x,z-footIsle.z)<footIsle.r+32)return footIsle;
  for(const o of near)if(hypot(x-o.x,z-o.z)<o.r+32)return o;
@@ -6120,7 +6224,8 @@ function netTick(dt){
    rig.tag.position.set(tx,ty,tz);
    const sc=clamp(.32+td*.014,.32,1.65);rig.tag.scale.set(2.35*sc,.44*sc,1);
   }
- }}
+ }
+ if(MP.on)checkRaceStatus();}
 function savedMpName(){try{return localStorage.getItem('ow-mp-name')||'';}catch(e){return'';}}
 function saveMpName(v){try{localStorage.setItem('ow-mp-name',String(v||'').slice(0,14));}catch(e){}}
 if($('mpn'))$('mpn').value=savedMpName();
@@ -6145,8 +6250,22 @@ if($('mpcopy'))$('mpcopy').onclick=()=>{
  const url=`${location.origin}${location.pathname}?room=${mpNet.getCode()}`;
  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(url).then(()=>toast(`Invite link copied · Room ${mpNet.getCode()}`)).catch(()=>toast(`Room code: ${mpNet.getCode()}`));
  else toast(`Room code: ${mpNet.getCode()}`);};
-$('mpx').onclick=()=>{mpNet.leave();Object.assign(MP,{on:false,hold:false,host:false,code:'',go:0,f:0,g:0});bea.scale.setScalar(1);newBeacon();showMp();};
-$('mps').onclick=()=>{if(!mpNet.isHost()||mpNet.getSummary().length<2)return;const go=Date.now();mpNet.startRace(go);race(go);};
+$('mpx').onclick=()=>{mpNet.leave();endRace(true);Object.assign(MP,{host:false,code:''});showMp();};
+function hostLaunchRace(lv=mpSelLevel){
+ if(!mpNet.isHost()||mpNet.getSummary().length<2)return;
+ mpSelLevel=clamp(lv|0,0,RACE_LEVELS.length-1);
+ const seq=(MP.seq+1)|0,go=Date.now();
+ mpNet.startRace(go,mpSelLevel,seq);race(go,mpSelLevel,seq);}
+function userEndRace(){
+ if(mpNet.isHost()){mpNet.endRace('host');endRace(true,'Race ended — free-roam');}
+ else endRace(true,'Left race — free-roam');}
+$('mps').onclick=()=>hostLaunchRace(mpSelLevel);
+if($('mpe'))$('mpe').onclick=userEndRace;
+if($('race_end'))$('race_end').onclick=userEndRace;
+if($('rr_again'))$('rr_again').onclick=()=>hostLaunchRace(MP.level);
+if($('rr_next'))$('rr_next').onclick=()=>hostLaunchRace((MP.level+1)%RACE_LEVELS.length);
+if($('rr_close'))$('rr_close').onclick=userEndRace;
+if($('mplv'))$('mplv').addEventListener('click',e=>{const b=e.target.closest('button[data-lv]');if(!b)return;mpSelLevel=clamp(+b.dataset.lv|0,0,RACE_LEVELS.length-1);syncMpRaceButtons();b.blur();});
 $('mp').addEventListener('click',e=>{if(e.target.tagName==='BUTTON')e.target.blur();});
 try{const rm=new URLSearchParams(location.search).get('room');if(rm&&/^[A-Za-z0-9]{5}$/.test(rm)&&$('mpi')&&$('mpp')){$('mpi').value=rm.toUpperCase();$('mpp').hidden=false;say('Click Join to enter room '+rm.toUpperCase());}}catch(_){}
 

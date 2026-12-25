@@ -4,8 +4,17 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
+## 2026-12-25 — Multiplayer race levels (L1–L4), End Race control & winner podium (PR #24)
+- **Branch:** `feat/mp-race-levels-end-winner` (auto-merged to `main`)
+- **What changed:**
+  - `src/engine/multiplayer.js`: Extended `startRace(goTs, level, seq)` / `raceGo` to sync race level and course sequence across players; added `endRace(reason)` / `raceEnd` broadcast + `onRaceEnd` callback so Host ending a race returns all players to free-roam together.
+  - `index.html` & `src/styles/hud.css`: Added host level selector pills (`L1 Easy`, `L2 Med`, `L3 Hard`, `L4 Pro`), `End race` / `Leave race` buttons (in `#mpl` and a compact `#race_end` pill during races), and a `#race_res` podium/winner card with `Race again`, `Next level`, and `Free-roam` controls.
+  - `src/game/openWater.js`: Added 4 deterministic `RACE_LEVELS` (`4/6/8/10` gates, scaling distance, turn tightness & cash prizes `$250–$1,500`), live finish-time-sorted leaderboard, winner detection with ascending fanfare & toast (`🏆 <NAME> WINS!`), payout awarding, and synced `endRace()` restoring normal beacons cleanly.
+- **Why:** Players could not end an active multiplayer race, had no difficulty/level progression, and saw no winner announcement or podium standings when finishing.
+
 ## 2026-12-25 — Remove dummy crew from remote boats & seat real Captain GLB at helm (PR #23)
-- **Branch:** `fix/mp-remove-ghost-boat-crew` (auto-merged to `main`)
+- **Commit:** `9055405` (merged from `fix/mp-remove-ghost-boat-crew`)
+- **Branch:** `main`
 - **What changed:**
   - `src/game/openWater.js`:
     - Tagged `procMen` groups (`userData._isProcCrew = true`) and stripped both low-poly orange-vest dummy crew figures from the `ghost` remote boat template so parked/unmanned remote boats have clean empty seats.
