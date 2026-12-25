@@ -836,7 +836,7 @@ function sandShade(sh,P,flatExpr='0.'){
  /* Soft broad natural tonal variation (meters wide, never interferes with tracks or footprints) */
  sc*=.90+.12*sN(sp*.38)+.09*sN(sp*1.65)+.06*sN(sp*5.8);
  /* Compacted subsurface sand inside carved hull troughs & footprints reads slightly denser & damp */
- sc*=1.-flt*.16;
+ sc*=1.-flt*.22;
  float gUltra=sN(sp*480.),gFine=sN(sp*205.),gMed=sN(sp*72.);
  sc*=1.+(gUltra-.5)*.32*sUltra+(gFine-.5)*.26*sf+(gMed-.5)*.14*sm;
  float sk=sN(sp*260.);
@@ -5802,7 +5802,7 @@ const ankleCollars=Array.from({length:4},()=>{
  const mesh=new T.Mesh(ankleCollarGeo,mat);mesh.visible=false;mesh.renderOrder=3;scene.add(mesh);return mesh;});
 
 /* === PRE-BAKED ANATOMICAL NORMAL-MAPPED SAND FOOTPRINT DECALS === */
-const FP_MAX=180;
+const FP_MAX=320;
 const fpGeo=new T.PlaneGeometry(.34,.50);fpGeo.rotateX(-PI/2);fpGeo.rotateY(PI);
 /* After rotateX(-PI/2) + rotateY(PI): normal is strictly (0,+1,0) CCW front-facing,
    toes (uv.y=1) point toward local +Z (forward), and local +X maps to uv.x=0 (we mirror in shader!). */
@@ -5883,7 +5883,7 @@ function stampFootprint(o,x,z,yaw,side,pressAmt=1,scale=1){
  _fpQ2.setFromAxisAngle(_fpUp,yaw+toeOut);
  const i=fpPtr++%FP_MAX;
  const syF=sandSurfaceY(o,x,z);
- _fpDum.position.set(x,syF+.009,z);
+ _fpDum.position.set(x,syF+.016,z);
  _fpDum.quaternion.copy(_fpQ1).multiply(_fpQ2);
  _fpDum.scale.set(scale*(.96+random()*.08),1,scale*(.96+random()*.08));
  _fpDum.updateMatrix();
@@ -5892,8 +5892,8 @@ function stampFootprint(o,x,z,yaw,side,pressAmt=1,scale=1){
  fpFadeArr[i]=1;fpWetArr[i]=wetF;fpSideArr[i]=side;fpPressArr[i]=clamp(pressAmt,.55,1.45);
  fpGeo.attributes.aFade.needsUpdate=fpGeo.attributes.aWet.needsUpdate=fpGeo.attributes.aSide.needsUpdate=fpGeo.attributes.aPress.needsUpdate=true;
  fpData[i].x=x;fpData[i].y=y;fpData[i].z=z;fpData[i].age=0;fpData[i].wet=wetF;
- /* wet shoreline prints wash smoothly away over ~9-14s; dry prints last for a long trail! */
- fpData[i].life=wetF>.45?(8+random()*6*(1-wetF*.5)):Infinity;}
+ /* Only fade prints right inside the active swash zone; mid & dry beach prints persist permanently! */
+ fpData[i].life=wetF>.72?(25+random()*18):Infinity;}
 
 /* === REAL BONE-DRIVEN FOOT CONTACT TRACKER (CAPTAIN & PASSENGER) === */
 const _envTmp=V3(0,0,0),_envTmp2=V3(0,0,0);
@@ -5968,7 +5968,7 @@ function stepCharEnvInteract(idx,o,active,dt,isAir){
   const effWY=swInfo.active?max(wY,swInfo.surfY):wY;
   const wd=swInfo.active?max(wdBase,swInfo.depth):wdBase;
   const footClear=fy-gY,submerged=wd>.022&&fy<effWY+.08;
-  const isDown=!isAir&&footClear<.135;
+  const isDown=!isAir&&footClear<.088;
   const fsMesh=footShadows[slot];
   if(fsMesh){
    const shOp=isAir?0:clamp(1-max(0,footClear)/.20,0,1)*(.56-U.night.value*.28);
@@ -5985,20 +5985,21 @@ function stepCharEnvInteract(idx,o,active,dt,isAir){
    const sType=fSup.onObject?fSup.surf:footSurfType(o,fx,fz,wd);
    if(sType==='sand'||sType==='wetSand'){
     const pDist=hypot(fx-st.lastPrintX,fz-st.lastPrintZ);
-    if(isDown&&!st.wasDown&&pDist>.18&&st.cool<=0){
+    const stepHit=(isDown&&!st.wasDown&&pDist>.18)||(footClear<.095&&hSpd>.35&&pDist>.44);
+    if(stepHit&&st.cool<=0){
      const isHaul=idx===0&&ropeTied&&(men[0].haulBlend||0)>.3;
      const pressA=clamp(.85+(isHaul?.38:0)+min(.35,hSpd*.08),.7,1.4);
-     /* REAL 3D deep sculpted sand crater (5-7cm on dry beach sand!) with raised sunlit rim + crisp anatomical decal! */
+     /* REAL 3D sculpted sand depression + crisp anatomical footprint decal seated cleanly above it! */
      if(typeof sandAt==='function'&&sandAt(fx,fz)){
-      press(fx,fz,rootYaw,.145,.205,sType==='wetSand'?.022*pressA:.058*pressA,false);
+      press(fx,fz,rootYaw,.16,.22,sType==='wetSand'?.024*pressA:.048*pressA,false);
      }
-     stampFootprint(o,fx,fz,rootYaw,sideSign,pressA*1.12,scaleFoot);
+     stampFootprint(o,fx,fz,rootYaw,sideSign,pressA*1.15,scaleFoot);
      spawnSandHeelFlick(fx,sandSurfaceY(o,fx,fz),fz,rootYaw,max(.8,hSpd),false);
-     st.lastPrintX=fx;st.lastPrintZ=fz;st.cool=.14;}
+     st.lastPrintX=fx;st.lastPrintZ=fz;st.cool=.16;}
     if(!isDown&&st.wasDown){
-     /* Toe-off sand push & delicate fine sunlit heel-grain cascade matching ref photos 4 & 5! */
+     /* Gentle heel-rim push behind the footprint without burying the freshly stamped sole decal */
      if(typeof sandAt==='function'&&sandAt(fx,fz)&&sType==='sand'){
-      press(fx-fwX*.09,fz-fwZ*.09,rootYaw,.12,.14,-.020,false);
+      press(fx-fwX*.15,fz-fwZ*.15,rootYaw,.11,.12,-.012,false);
      }
      spawnSandHeelFlick(fx,sandSurfaceY(o,fx,fz),fz,rootYaw,max(1.3,hSpd),true);}}}
   /* --- SHALLOW WATER WALKING: RIPPLES, ANKLE COLLAR, SHADOW & SPARKLING DROPLETS --- */
@@ -6056,8 +6057,9 @@ const dum=new T.Object3D();dum.rotation.order='YXZ';
 function decals(geo,mat,n){const m=new T.InstancedMesh(geo,mat,n);dum.scale.set(0,0,0);dum.updateMatrix();for(let i=0;i<n;i++){m.setMatrixAt(i,dum.matrix);m.setColorAt(i,new T.Color(1,1,1));}m.frustumCulled=false;m.receiveShadow=true;m.userData.i=0;m.userData.die=new Array(n).fill(Infinity);scene.add(m);return m;}
 function stamp(m,x,y,z,rx,ry,rz,sx,sz,wet){const i=m.userData.i++%m.count;dum.position.set(x,y,z);dum.rotation.set(rx,ry,rz);dum.scale.set(sx,1,sz);dum.updateMatrix();m.userData.die[i]=wet?time+7+random()*5:Infinity;m.setMatrixAt(i,dum.matrix);m.setColorAt(i,new T.Color().setScalar(wet?.65:1));m.instanceMatrix.needsUpdate=m.instanceColor.needsUpdate=true;}
 const clods=decals((()=>{const g=new T.DodecahedronGeometry(.07,0);g.scale(.95,.26,.90);return g;})(),new T.MeshStandardMaterial({color:lin('#d8c08e'),map:fineSandTex,roughness:1}),700);
-/* deformable sand: a fine 3D height-field that follows you, casts/receives real shadows & flattens wind ripples inside carved troughs */
-const DN=181,DC=.085,DH=90,DL=46,NN=DN*DN;
+/* deformable sand: 23.4m × 23.4m 3D height-field (same vertex count, >2× area!) + persistent boat scar history */
+const DN=181,DC=.13,DH=90,DL=46,NN=DN*DN;
+const MAX_SCARS=72,boatScars=[];let scarPtr=0;
 function setAttrRange(attr,offset,count){if(attr.clearUpdateRanges){attr.clearUpdateRanges();if(count!==-1)attr.addUpdateRange(offset,count);}else if(attr.updateRange){attr.updateRange.offset=offset;attr.updateRange.count=count;}}
 let defD=new Float32Array(NN),defF=new Float32Array(NN),ox=1e9,oz=1e9,slump=0,tideT=0,r0=DN,r1=-1;
 const defB=new Float32Array(NN),defC=new Float32Array(NN*3),dP=new Float32Array(NN*3),dN=new Float32Array(NN*3),dK=new Float32Array(NN*3),dU=new Float32Array(NN*2),dA=new Float32Array(NN),dG=new T.BufferGeometry(),uDay={value:1};
@@ -6086,7 +6088,7 @@ function meshY(o,x,z){
  const u=min(127.999,a/(2*PI)*128),v=min(39.999,hypot(x-o.x,z-o.z)/(1.38*edge(o,a))*40),i=u|0,j=v|0,f=u-i,h=v-j,q=j*129+i;
  return f+h<1?g[q]+f*(g[q+1]-g[q])+h*(g[q+129]-g[q]):g[q+130]+(1-f)*(g[q+129]-g[q+130])+(1-h)*(g[q+1]-g[q+130]);}
 function sandCentre(x,z){
- if(hypot(x-ox-DH*DC,z-oz-DH*DC)<3.8)return;
+ if(hypot(x-ox-DH*DC,z-oz-DH*DC)<5.5)return;
  const nx=Math.round(x/DC-DH)*DC,nz=Math.round(z/DC-DH)*DC,si=Math.round((nx-ox)/DC),sj=Math.round((nz-oz)/DC),old=defD,oldF=defF;ox=nx;oz=nz;defD=new Float32Array(NN);defF=new Float32Array(NN);
  dG.attributes.flatSand.array=defF;
  const L=[],col=new T.Color();
@@ -6100,35 +6102,41 @@ function sandCentre(x,z){
   defD[k]=keep?old[oj*DN+oi]:ripple(wx,wz,y);
   defF[k]=keep?oldF[oj*DN+oi]:0;
   dP[k*3]=wx;dP[k*3+2]=wz;dU[k*2]=wx/4.5;dU[k*2+1]=wz/4.5;
-  const av=clamp((1-max(abs(i-DH),abs(j-DH))/DH)*5,0,1)*clamp((y-.02)*6,0,1)*clamp((2.6-y)*2.0,0,1);dA[k]=av;if(av>.01)anyVis=true;}
+  const av=clamp((1-max(abs(i-DH),abs(j-DH))/DH)*7,0,1)*clamp((y-.02)*6,0,1)*clamp((2.6-y)*2.0,0,1);dA[k]=av;if(av>.01)anyVis=true;}
+ /* Re-stamp persistent boat hull scars whenever the heightfield window scrolls back over them! */
+ const xMax=ox+(DN-1)*DC,zMax=oz+(DN-1)*DC;
+ for(let i=0;i<boatScars.length;i++){
+  const sc=boatScars[i];
+  if(sc.x>ox-1.5&&sc.x<xMax+1.5&&sc.z>oz-1.5&&sc.z<zMax+1.5)press(sc.x,sc.z,sc.h,1.24,.58,sc.d,true,true);
+ }
  sandHasVis=anyVis;sandMesh.visible=anyVis;
  if(anyVis){for(const n of['position','uv','al','flatSand']){setAttrRange(dG.attributes[n],0,-1);dG.attributes[n].needsUpdate=true;}r0=0;r1=DN-1;}else{r0=DN;r1=-1;}}
-/* press a shape into the sand (clamped above -0.102m so sculpted troughs NEVER clip underneath the base island mesh!) */
-function press(x,z,yaw,hw,hl,depth,vee){
+/* press a shape into the sand (clamped above -0.106m so sculpted troughs NEVER clip underneath the base island mesh!) */
+function press(x,z,yaw,hw,hl,depth,vee,noSlump=false){
  const fx=sin(yaw),fz=cos(yaw),R=max(hw,hl)*1.65,a=max(1,(x-R-ox)/DC|0),b=max(1,(z-R-oz)/DC|0),c=min(DN-2,(x+R-ox)/DC+1|0),d=min(DN-2,(z+R-oz)/DC+1|0);
  for(let j=b;j<=d;j++)for(let i=a;i<=c;i++){const dx=ox+i*DC-x,dz=oz+j*DC-z,u=(dx*fz-dz*fx)/hw,v=(dx*fx+dz*fz)/hl,r=hypot(u,v),k=j*DN+i;
   if(r<1){
-   const t=depth>0?max(-.102,-depth*(vee?1-abs(u)*.82:Math.sqrt(1-r*r))):-depth*Math.sqrt(1-r*r);
+   const t=depth>0?max(-.106,-depth*(vee?1-abs(u)*.82:Math.sqrt(1-r*r))):-depth*Math.sqrt(1-r*r);
    defD[k]=depth>0?min(defD[k],t):max(defD[k],t);
-   if(vee){const fl=clamp(1-max(0,r-.72)/.28,0,1);if(fl>defF[k])defF[k]=fl;}
+   if(vee){const fl=clamp(1-max(0,r-.74)/.26,0,1);if(fl>defF[k])defF[k]=fl;}
    else if(depth>.015){const fl=clamp((1-r)*1.4,0,.85);if(fl>defF[k])defF[k]=fl;}
   }else if(r<1.58&&depth>0&&defD[k]>-.02){
    const bermW=sin(((r-1)/.58)*PI);
-   defD[k]=min(.145,max(defD[k],depth*.95*bermW));
-   if(vee){const fl=bermW*.55;if(fl>defF[k])defF[k]=fl;}
+   defD[k]=min(.165,max(defD[k],depth*1.08*bermW));
+   if(vee){const fl=bermW*.60;if(fl>defF[k])defF[k]=fl;}
   }}
- r0=min(r0,b);r1=max(r1,d);slump=18;}
+ r0=min(r0,b);r1=max(r1,d);if(!noSlump)slump=12;}
 function sandRefresh(dt){
- /* dry walls slump to their resting angle */
+ /* gentle repose slump so sculpted hull troughs & outer berms keep sharp walls */
  if(slump>0&&r1>=r0){slump--;for(let j=r0;j<=r1;j++)for(let i=1;i<DN-2;i++){const k=j*DN+i;if(defB[k]<.45)continue;
-   for(const n of[k+1,k+DN]){const e=defD[k]-defD[n];if(abs(e)>.055){const m=(e-Math.sign(e)*.055)*.22;defD[k]-=m;defD[n]+=m;}}}}
- /* the swash smooths wet sand & flattened hull tracks back out */
- tideT+=dt;if(tideT>.5){tideT=0;for(let k=0;k<NN;k++)if(defB[k]<.35){const t=ripple(dP[k*3],dP[k*3+2]),e=t-defD[k];if(abs(e)>.004||defF[k]>.01){defD[k]+=e*.1;defF[k]*=.9;const j=k/DN|0;r0=min(r0,j);r1=max(r1,j);}}}
+   for(const n of[k+1,k+DN]){const e=defD[k]-defD[n];if(abs(e)>.095){const m=(e-Math.sign(e)*.095)*.12;defD[k]-=m;defD[n]+=m;}}}}
+ /* only active wet swash gently softens tracks over ~40-50s instead of erasing dry beach troughs */
+ tideT+=dt;if(tideT>.5){tideT=0;for(let k=0;k<NN;k++)if(defB[k]<.24){const t=ripple(dP[k*3],dP[k*3+2]),e=t-defD[k];if(abs(e)>.004||defF[k]>.01){defD[k]+=e*.025;defF[k]*=.97;const j=k/DN|0;r0=min(r0,j);r1=max(r1,j);}}}
  if(r1<r0)return;
  const a=max(0,r0-1),b=min(DN-1,r1+1);
  for(let j=a;j<=b;j++)for(let i=0;i<DN;i++){const k=j*DN+i,l=i?k-1:k,r=i<DN-1?k+1:k,u=j?k-DN:k,d=j<DN-1?k+DN:k;
   dP[k*3+1]=defB[k]+.12+defD[k];
-  const gx=(defB[r]+defD[r]-defB[l]-defD[l])/(2*DC),gz=(defB[d]+defD[d]-defB[u]-defD[u])/(2*DC),q=1/hypot(gx,1,gz),s=1+clamp(defD[k]*2.8,-.30,.18)-defF[k]*.08;
+  const gx=(defB[r]+defD[r]-defB[l]-defD[l])/(2*DC),gz=(defB[d]+defD[d]-defB[u]-defD[u])/(2*DC),q=1/hypot(gx,1,gz),s=1+clamp(defD[k]*3.4,-.36,.22)-defF[k]*.10;
   dN[k*3]=-gx*q;dN[k*3+1]=q;dN[k*3+2]=-gz*q;for(let c=0;c<3;c++)dK[k*3+c]=defC[k*3+c]*s;}
  const full=(a===0&&b===DN-1),off=a*DN*3,cnt=(b-a+1)*DN*3;
  for(const n of['position','normal','color']){const t=dG.attributes[n];setAttrRange(t,full?0:off,full?-1:cnt);t.needsUpdate=true;}
@@ -6144,11 +6152,14 @@ function stepSand(dt){
  if(mv){
   const d=hypot(S.x-trkX,S.z-trkZ);
   if(d>4){trkX=S.x;trkZ=S.z;}
-  else if(d>=.22){const n=Math.ceil(d/.22),wetS=s.y<.45;
-   /* Carve real 3D hull V-trough + raised outer sand berms directly into sandMesh (real shadows, real sand texture, zero flat decals!) */
+  else if(d>=.22){const n=Math.ceil(d/.22),wetS=s.y<.45,dep=wetS?.090:.106;
+   /* Carve & persist real 3D hull V-trough + raised outer sand berms directly into sandMesh */
    for(let k=1;k<=n;k++){
     const px=trkX+(S.x-trkX)*k/n,pz=trkZ+(S.z-trkZ)*k/n;
-    press(px,pz,S.h,1.22,.56,wetS?.082:.102,true);
+    press(px,pz,S.h,1.24,.58,dep,true);
+    const sc={x:px,z:pz,h:S.h,d:dep};
+    if(boatScars.length<MAX_SCARS)boatScars.push(sc);
+    else{boatScars[scarPtr]=sc;scarPtr=(scarPtr+1)%MAX_SCARS;}
    }
    /* Spill fine 3D glittering sand grains outward along the pushed-up berms even during slow manual pushes! */
    for(let g=0;g<min(26,max(6,round(d*36)));g++){
