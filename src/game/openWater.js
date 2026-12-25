@@ -5542,7 +5542,7 @@ function updateMpList(list){
  if(!$('mpwho'))return;
  $('mpwho').innerHTML=list.map(p=>{
   const c=PEER_COLORS[clamp(p.colorIdx|0,0,PEER_COLORS.length-1)];
-  const rttTxt=p.self?(p.isHost?'HOST':'YOU'):(p.rtt?`${p.rtt}ms${p.fastOpen?' UDP':''}`:(p.fastOpen?'UDP':'SYNC'));
+  const rttTxt=p.self?(p.isHost?'HOST':'YOU'):(p.rtt?`${p.rtt}ms${p.fastOpen?' UDP':' RELAY'}`:(p.fastOpen?'UDP':'RELAY'));
   return`<div><span class="mpdot" style="background:${c}"></span>${String(p.name).replace(/[<>&]/g,'')}<span class="mprtt">${rttTxt}</span></div>`;
  }).join('');}
 let _mpWorldSuppress=false;

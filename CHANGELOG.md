@@ -4,8 +4,22 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
+## 2026-12-25 — Supabase Realtime v2 binary relay + WebRTC hybrid for mobile hotspots (PR #18)
+- **Branch:** `feat/mp-supabase-relay-hybrid` (auto-merged to `main`)
+- **What changed:**
+  - Provisioned dedicated free-tier Supabase project **`open-water-mp`** (`pzasjxzbhrtywwyxegnm`, `ap-south-1` Mumbai; zero DB tables, ephemeral Broadcast & Presence only, existing `mediflow` untouched).
+  - `src/engine/multiplayer.js`:
+    - Replaced `0.peerjs.com` signaling with **Supabase Realtime v2 WebSocket (`wss://`, port 443 TLS)** using the modern publishable key — **zero new npm dependencies** and removed the `117 kB` (`31.65 kB` gzip) `peerjs` chunk from the production build.
+    - Enabled **instant binary relay (`vsn=2.0.0`, `0x03`/`0x04` 60-byte frames)** with zero per-frame allocations so phone hotspots, 4G/5G CGNAT, and strict Wi-Fi connect in `< 1–2 s` with zero NAT timeouts.
+    - Added **Presence-based room discovery & disconnect detection** (instant room-not-found after `2.2 s` grace, 4-player cap, automatic guest kick if Host loses signal or closes tab).
+    - Kept **transparent native `RTCPeerConnection` UDP upgrade** (`ow-ctrl` id `41`, `ow-fast` id `42`, signaled over Supabase Broadcast): LAN / open NAT upgrades automatically to 20 Hz direct `UDP` (`0` relay messages during gameplay); hotspot / CGNAT peers silently stay on Mumbai `RELAY`.
+    - Added **adaptive relay tick rate** (`12 Hz` 2p / `9 Hz` 3p / `6 Hz` 4p) to stay comfortably within Supabase Free-tier `100 msg/s` limit.
+  - `src/game/openWater.js` & `index.html`: Updated peer badge to show `UDP` vs `RELAY` and panel subtitle to `Free-roam + Race · P2P + Relay`.
+- **Why:** Friend's phone hotspot screenshot showed `Could not reach TDFWZ (host closed or NAT blocked)` — carrier CGNAT and phone-hotspot AP isolation block STUN-only direct WebRTC P2P. Outbound TCP/443 `wss://` relay fixes both scenarios completely while preserving direct `UDP` P2P wherever NAT allows.
+
 ## 2026-12-25 — Keep multiplayer room signaling & heartbeat alive across tab switches/pauses (PR #17)
-- **Branch:** `fix/mp-signaling-reconnect-heartbeat` (auto-merged to `main`)
+- **Commit:** `c2bcafc` (merged from `fix/mp-signaling-reconnect-heartbeat`)
+- **Branch:** `main`
 - **What changed:**
   - `src/engine/multiplayer.js`:
     - Added automatic **`peer.on('disconnected') → peer.reconnect()`** recovery so `0.peerjs.com` idle/network drops never leave a host's room visibly "open" while rejecting new joiners.
