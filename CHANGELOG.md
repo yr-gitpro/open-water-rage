@@ -4,8 +4,17 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
+## 2026-12-25 — Fix persistent boat sand trough & missing walking footprints (PR #12)
+- **Branch:** `fix/persistent-sand-trough-and-footprints` (auto-merged to `main`)
+- **What changed:**
+  - `src/game/openWater.js`:
+    - **Persistent wider boat sand trough:** Widened `sandMesh` cell size `DC` `0.085 → 0.13` (same `181×181` vertex count, covering **`23.4 m × 23.4 m`**, >2× the area, with crisp `18` vertices across the boat hull and softer `av` edge fade reaching `10 m` out; `sandCentre` scroll threshold `3.8 → 5.5 m`). Added a 72-slot `boatScars` ring buffer so carved hull V-troughs re-stamp automatically whenever `sandCentre` scrolls back over the boat. Slowed wet-swash erosion (`defB < 0.35 → 0.24`, decay `0.1 → 0.025`, `flatSand` `0.90 → 0.97` so tracks fade gently over ~40–50 s instead of vanishing in ~6 s) and relaxed dry wall slump (`0.055 → 0.095`, `0.22 → 0.12`). Boosted trough depth/berm AO clarity (`-.106`, berm cap `+.165`, `flatSand` shade darkening `.22`, `dK` AO `*3.4`).
+    - **Visible unbroken walking footprints:** Lowered `stepCharEnvInteract` ground-contact threshold `footClear < 0.135 → 0.088` and added a stride backup trigger (`footClear < 0.095 && hSpd > 0.35 && pDist > 0.44`) so walking/strolling/sprinting leaves alternating prints even when shoes skim low over flat sand. Raised `stampFootprint` decal height (`syF + .009 → +.016`), moved gentle toe-off mound slightly further back (`-.15`, `-.012`) so it never buries the fresh print, raised `FP_MAX` (`180 → 320`), and only faded prints truly inside the active swash (`wetF > 0.72`, `25–43 s`) so dry/mid-beach prints remain permanently.
+- **Why:** Screenshot showed PR #11's fine sand looked great, but walking ~5 m away faded/scrolled the boat trough out of the `15.3 m` heightfield, wet-sand erosion wiped tracks in ~6 s, low-skimming stroll/walk steps kept `footClear < 0.135` stuck `true` (skipping footprints), and prints above the swash (`wetF > 0.45`) faded out in 8–14 s.
+
 ## 2026-12-25 — Replace corrugated sand textures with fine granular quartz sand & richer 3D sand particles (PR #11)
-- **Branch:** `fix/granular-beach-sand-no-ripples` (auto-merged to `main`)
+- **Commit:** `4d70777` (merged from `fix/granular-beach-sand-no-ripples`)
+- **Branch:** `main`
 - **What changed:**
   - `src/game/openWater.js`:
     - Replaced `public/textures/sand_albedo.webp` / `sand_normal.webp` (which contained 14 baked corrugated sine-wave stripes!) on `isleMat`, `dM` (`sandMesh`), `sandBerm`, and `clods` with a seamless one-time `256×256` procedural **isotropic fine coastal quartz sand** albedo + Sobel grain bump normal (`fineSandTex` / `fineSandNormal`, zero repeating wave stripes, zero extra texture downloads or draw calls).
