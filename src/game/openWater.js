@@ -756,6 +756,7 @@ function ground(o,x,z){
 const shopLight=new T.PointLight(lin('#ffd492'),0,26,1.45);scene.add(shopLight);
 const cafeLight=new T.PointLight(lin('#ffbe72'),0,24,1.45);scene.add(cafeLight);
 const woodIntM=M('#ffffff',.58,0,{map:woodIntTex,normalMap:pierNormal,normalScale:new T.Vector2(.75,.75)});
+terrazzoTex.repeat.set(3,1);terrazzoTex.needsUpdate=true;
 const terrazzoM=M('#ffffff',.25,.06,{map:terrazzoTex});
 const signCache={};
 function signTex(title,sub,ac='#FF4D1C'){const k=title+'|'+sub+'|'+ac;if(signCache[k])return signCache[k];return signCache[k]=tex((g,w,h)=>{g.fillStyle='#161615';g.fillRect(0,0,w,h);g.strokeStyle='rgba(244,241,234,.22)';g.lineWidth=6;g.strokeRect(10,10,w-20,h-20);g.fillStyle=ac;g.fillRect(24,26,14,h-52);g.fillStyle='#F4F1EA';g.font='600 44px monospace';g.textBaseline='middle';g.fillText(title,56,h*.4);g.fillStyle='#B5B1A8';g.font='500 22px monospace';g.fillText(sub,56,h*.72);},512,128,true);}
@@ -863,17 +864,17 @@ let bushM=M('#ffffff',.68,0,{map:palmFrondTex,normalMap:palmFrondNormal,normalSc
 const hardCanopyM=M('#ffffff',.70,0,{map:canopyTex,normalMap:canopyNormal,normalScale:new T.Vector2(.8,.8),alphaTest:.34,vertexColors:true,side:T.DoubleSide});
 /* True 3D individual grass blades — pure smooth PBR geometry with vertex colors, zero cardboard alpha-card seams! */
 const grassTuftM=M('#ffffff',.78,0,{vertexColors:true,side:T.DoubleSide});
-let rockM=M('#e8e3d9',.82,0,{map:rockTex,normalMap:rockNormal,normalScale:new T.Vector2(1.15,1.15),vertexColors:true});
+let rockM=M('#eef1f4',.84,0,{map:rockTex,normalMap:rockNormal,normalScale:new T.Vector2(.68,.68),vertexColors:true});
 rockM.onBeforeCompile=sh=>{
  sh.vertexShader='varying float vRkY;\n'+sh.vertexShader.replace(
   '#include <project_vertex>',
   '#include <project_vertex>\n#ifdef USE_INSTANCING\nvRkY=(modelMatrix*instanceMatrix*vec4(transformed,1.)).y;\n#else\nvRkY=(modelMatrix*vec4(transformed,1.)).y;\n#endif'
  );
  sh.fragmentShader='varying float vRkY;\n'+sh.fragmentShader
-  .replace('#include <color_fragment>','#include <color_fragment>\nfloat rkWet=1.-smoothstep(-0.08,.38,vRkY);float rkAlgae=smoothstep(.02,.18,vRkY)*(1.-smoothstep(.20,.42,vRkY));diffuseColor.rgb*=mix(vec3(1.),vec3(.58,.62,.58),rkWet*.48+rkAlgae*.18);')
-  .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.18,rkWet);');
+  .replace('#include <color_fragment>','#include <color_fragment>\nfloat rkLum=dot(diffuseColor.rgb,vec3(.299,.587,.114));diffuseColor.rgb=mix(diffuseColor.rgb,vec3(rkLum*1.42),.78);float rkWet=1.-smoothstep(-0.08,.38,vRkY);float rkAlgae=smoothstep(.02,.18,vRkY)*(1.-smoothstep(.20,.42,vRkY));diffuseColor.rgb*=mix(vec3(1.),vec3(.58,.62,.58),rkWet*.46+rkAlgae*.16);')
+  .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.20,rkWet);');
 };
-rockM.customProgramCacheKey=()=>'shale_wet_v3';
+rockM.customProgramCacheKey=()=>'shale_granite_v4';
 
 let isleShaderRef=null;
 const bonfireAssets=createBonfireAssets(ASSETS,U);
@@ -1142,7 +1143,7 @@ function finishBuild(k,o,data){
  if(!rockG.boundingBox)rockG.computeBoundingBox();
  const _rkB=rockG.boundingBox;
  const _rkCX=(_rkB.min.x+_rkB.max.x)*.5,_rkCZ=(_rkB.min.z+_rkB.max.z)*.5;
- const _rkHW=(_rkB.max.x-_rkB.min.x)*.5*.92,_rkHD=(_rkB.max.z-_rkB.min.z)*.5*.92;
+ const _rkHW=(_rkB.max.x-_rkB.min.x)*.5,_rkHD=(_rkB.max.z-_rkB.min.z)*.5;
  for(let i=0;i<data.rocks.length;i+=6){
   const rxR=o.x+data.rocks[i],ryR=data.rocks[i+1],rzR=o.z+data.rocks[i+2],rsR=data.rocks[i+3],rsyR=data.rocks[i+4],ryaw=data.rocks[i+5];
   const rTop=ryR+_rkB.max.y*rsyR*.86;

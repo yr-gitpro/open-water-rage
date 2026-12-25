@@ -9,16 +9,12 @@ const clamp = (v, a, b) => min(b, max(a, v));
 // Verified CORS-safe high-poly rigged GLB human models (plus optional local drop-ins in public/models/)
 const NPC_GLB_URLS = {
   female: [
-    './models/barista.glb',
     'https://cdn.jsdelivr.net/gh/readyplayerme/visage@0eafdd9c4c10db079de2656c3eb59212a2fb7f63/public/female.glb',
     'https://cdn.jsdelivr.net/gh/BabylonJS/Assets@master/meshes/HVGirl.glb',
-    'https://readyplayerme.github.io/visage/male.glb',
   ],
   male: [
-    './models/mechanic.glb',
-    'https://readyplayerme.github.io/visage/male.glb',
-    'https://cdn.jsdelivr.net/gh/readyplayerme/visage@main/public/male.glb',
-    'https://cdn.jsdelivr.net/gh/mrdoob/three.js@dev/examples/models/gltf/Soldier.glb',
+    'https://cdn.jsdelivr.net/gh/readyplayerme/visage@0eafdd9c4c10db079de2656c3eb59212a2fb7f63/public/male.glb',
+    'https://cdn.jsdelivr.net/gh/mrdoob/three.js@dev/examples/models/gltf/readyplayer.me.glb',
   ],
 };
 
@@ -195,6 +191,7 @@ export function createNPCManager({
   const limeM = new THREE.MeshStandardMaterial({ color: lin('#6aa82d'), roughness: 0.5, metalness: 0.0 });
   const woodTrayM = new THREE.MeshStandardMaterial({ color: lin('#6e4829'), roughness: 0.72, metalness: 0.04 });
   const brassPropM = new THREE.MeshStandardMaterial({ color: lin('#d8a83e'), roughness: 0.25, metalness: 0.9 });
+  const pitcherMetalM = new THREE.MeshStandardMaterial({ color: lin('#e2e8ec'), roughness: 0.26, metalness: 0.62 });
   const eyeWhiteM = new THREE.MeshStandardMaterial({ color: lin('#f2efe9'), roughness: 0.2, metalness: 0 });
   const eyeIrisM = new THREE.MeshStandardMaterial({ color: lin('#261a12'), roughness: 0.15, metalness: 0.1 });
 
@@ -238,10 +235,10 @@ export function createNPCManager({
     if (role === 'cafe') {
       // Barista stands behind counter at x=-0.58, z=-1.32; counter top is at local y=1.07, z=+0.92; espresso steam wand is at local (-0.43, 1.30, +1.03)!
       const pitcher = new THREE.Group();
-      addM(new THREE.CylinderGeometry(0.044, 0.055, 0.13, 14), chrome, 0, 0.065, 0, pitcher);
-      addM(new THREE.TorusGeometry(0.032, 0.007, 6, 12, PI), chrome, 0.054, 0.072, 0, pitcher).rotation.z = -PI / 2;
-      addM(new THREE.CylinderGeometry(0.039, 0.040, 0.014, 12), ceramicM, 0, 0.122, 0, pitcher); // steamed foam inside!
-      pitcher.position.set(-0.24, 1.07, 0.78);
+      addM(new THREE.CylinderGeometry(0.052, 0.064, 0.155, 14), pitcherMetalM, 0, 0.078, 0, pitcher);
+      addM(new THREE.TorusGeometry(0.036, 0.008, 6, 12, PI), pitcherMetalM, 0.062, 0.084, 0, pitcher).rotation.z = -PI / 2;
+      addM(new THREE.CylinderGeometry(0.046, 0.047, 0.016, 12), ceramicM, 0, 0.146, 0, pitcher); // steamed foam inside!
+      pitcher.position.set(-0.28, 1.07, 0.72);
       holder.add(pitcher);
 
       // Fresh drink glass on a small wooden coaster tray on the counter (gets poured & slid to customer!)
@@ -449,6 +446,18 @@ export function createNPCManager({
         if (bn) baseQ[k] = bn.quaternion.clone();
       }
 
+      // Gently curl fingers so hands look naturally relaxed/gripping instead of stiff flat paddles!
+      clone.traverse((o) => {
+        if (!o.isBone) return;
+        const k = _bn(o.name);
+        if (/^(right|left)hand(index|middle|ring|pinky)[123]$/.test(k)) {
+          const isR = k.startsWith('right');
+          const amt = (isR ? 0.52 : 0.28) * (k.endsWith('3') ? 0.65 : 1.0);
+          _qTmp.setFromAxisAngle(_vTmp.set(1, 0, 0), amt);
+          o.quaternion.multiply(_qTmp);
+        }
+      });
+
       // Attach role headgear directly onto the GLB head bone for authentic look (hat for Gus, cap for Sal!)
       if (bones.hd && ar.hat === 'straw') {
         const hatG = new THREE.Group();
@@ -642,32 +651,32 @@ export function createNPCManager({
         // ======================================================================
         let holdPitcher = 0, holdWrench = 0, holdDrink = 0;
         let pitcherTilt = 0, drinkZ = 0.78;
-        let tgtLx = 0.20, tgtLy = 1.08, tgtLz = 0.40;
-        let tgtRx = -0.20, tgtRy = 1.08, tgtRz = 0.40;
+        let tgtLx = 0.26, tgtLy = 1.04, tgtLz = 0.30;
+        let tgtRx = -0.26, tgtRy = 1.04, tgtRz = 0.30;
 
         if (npc.role === 'cafe') {
           // 11-second authentic Barista Drink-Making Routine!
-          // Always transitions smoothly back to natural counter-edge resting hands.
+          // Keeps non-working hand casually at side/counter edge (zero cross-chest zombie reach!).
           const cyc = (time + ph * 2.0) % 11.0;
           const wp = npc.workProps;
 
           if (cyc < 3.8) {
             const u = cyc / 3.8;
             const steamF = sin(clamp(u * PI, 0, PI));
-            spY = 0.14 * steamF; // bring right shoulder forward toward espresso wand
-            spX = 0.12 + br;
-            hdY = -0.18 * steamF;
-            hdX = 0.22;
-            aRx = 0.72 + steamF * 0.20; aRz = -0.12; fRx = 0.55;
-            aLx = 0.62 + steamF * 0.16; aLz = 0.10; fLx = 0.48;
-            // Reach pitcher cleanly under wand within comfortable bent-elbow range
-            tgtRx = -0.32; tgtRy = 1.18 + steamF * 0.06 + sin(time * 9) * 0.012; tgtRz = 0.58 + steamF * 0.10;
-            tgtLx = 0.06;  tgtLy = 1.22 + steamF * 0.04; tgtLz = 0.56 + steamF * 0.08;
+            spY = 0.14 * steamF;
+            spX = 0.10 + br;
+            hdY = -0.16 * steamF;
+            hdX = 0.20;
+            aRx = 0.62 + steamF * 0.18; aRz = -0.10; fRx = 0.52;
+            aLx = 0.26; aLz = 0.08; fLx = 0.32;
+            // Right hand froths pitcher comfortably in front of right shoulder; left rests casually!
+            tgtRx = -0.30; tgtRy = 1.20 + steamF * 0.05 + sin(time * 9) * 0.012; tgtRz = 0.50 + steamF * 0.06;
+            tgtLx = 0.26;  tgtLy = 1.06; tgtLz = 0.34;
             holdPitcher = clamp(u * 4.0, 0, 1);
             pitcherTilt = sin(time * 9) * 0.06 * steamF;
-            drinkZ = 0.78;
+            drinkZ = 0.72;
             if (wp.drinkGrp) {
-              wp.drinkGrp.position.set(0.08, 1.07, drinkZ);
+              wp.drinkGrp.position.set(0.06, 1.07, drinkZ);
               wp.liq.scale.y = 0.18;
               wp.foam.visible = false;
               wp.straw.visible = wp.lime.visible = false;
@@ -680,19 +689,19 @@ export function createNPCManager({
             const u = (cyc - 3.8) / 3.2;
             const pour = sin(clamp(u * PI, 0, PI));
             spY = 0.04;
-            spX = 0.12 + br;
+            spX = 0.10 + br;
             hdY = 0.04;
-            hdX = 0.28;
-            aRx = 0.74 + pour * 0.18; aRz = -0.06; fRx = 0.54;
-            aLx = 0.58; aLz = 0.06; fLx = 0.46;
-            // Right hand lifts pitcher directly above the glass and tilts cleanly into it
-            tgtRx = -0.06; tgtRy = 1.24 + pour * 0.10; tgtRz = 0.62;
-            tgtLx = 0.16;  tgtLy = 1.11; tgtLz = 0.62;
+            hdX = 0.26;
+            aRx = 0.64 + pour * 0.16; aRz = -0.06; fRx = 0.50;
+            aLx = 0.26; aLz = 0.08; fLx = 0.32;
+            // Right hand tilts pitcher neatly right beside/over the cup; left stays calm at edge!
+            tgtRx = -0.08; tgtRy = 1.24 + pour * 0.08; tgtRz = 0.52;
+            tgtLx = 0.24;  tgtLy = 1.08; tgtLz = 0.38;
             holdPitcher = 1;
             pitcherTilt = -pour * 0.85;
-            drinkZ = 0.78;
+            drinkZ = 0.72;
             if (wp.drinkGrp) {
-              wp.drinkGrp.position.set(0.08, 1.07, drinkZ);
+              wp.drinkGrp.position.set(0.06, 1.07, drinkZ);
               wp.liq.scale.y = 0.18 + clamp(u * 1.15, 0, 1) * 0.95;
               wp.foam.visible = u > 0.55;
               wp.straw.visible = wp.lime.visible = u > 0.82;
@@ -702,63 +711,62 @@ export function createNPCManager({
             const slide = clamp((u - 0.18) * 1.35, 0, 1);
             const sm = slide * slide * (3 - 2 * slide);
             spY = 0.04;
-            spX = 0.09 + sin(u * PI) * 0.05;
+            spX = 0.08 + sin(u * PI) * 0.04;
             hdY = nearPlayer ? playerRelYaw * 0.72 : 0.04;
-            hdX = nearPlayer ? 0.04 : 0.16;
-            aRx = 0.34; aRz = -0.06; fRx = 0.32;
-            aLx = 0.56 + sin(u * PI) * 0.16; aLz = 0.04; fLx = 0.34;
-            // Release pitcher solidly onto counter first, then rest right hand while left slides the drink!
+            hdX = nearPlayer ? 0.04 : 0.14;
+            aRx = 0.26; aRz = -0.06; fRx = 0.30;
+            aLx = 0.44 + sin(u * PI) * 0.12; aLz = 0.06; fLx = 0.34;
             holdPitcher = clamp(1 - u * 3.4, 0, 1);
             pitcherTilt = 0;
-            tgtRx = holdPitcher > 0.15 ? -0.26 : -0.20;
-            tgtRy = holdPitcher > 0.15 ? 1.13 : 1.08;
-            tgtRz = holdPitcher > 0.15 ? 0.64 : 0.40;
-            drinkZ = 0.78 + sm * 0.30;
-            tgtLx = 0.08; tgtLy = 1.14; tgtLz = min(0.76, drinkZ - 0.08);
+            tgtRx = -0.26;
+            tgtRy = holdPitcher > 0.15 ? 1.13 : 1.04;
+            tgtRz = holdPitcher > 0.15 ? 0.56 : 0.30;
+            drinkZ = 0.72 + sm * 0.30;
+            tgtLx = 0.16; tgtLy = 1.10; tgtLz = 0.44 + sm * 0.12;
             holdDrink = u < 0.85 ? 1 : 0;
             if (wp.drinkGrp) {
-              wp.drinkGrp.position.set(0.08, 1.07, drinkZ);
+              wp.drinkGrp.position.set(0.06, 1.07, drinkZ);
               wp.liq.scale.y = 1.12;
               wp.foam.visible = wp.straw.visible = wp.lime.visible = true;
             }
           } else {
-            // Task finished: calm relaxed counter-ready posture with hands resting naturally near waist/counter!
+            // Task finished: relaxed shoulder-width stance with elbows tucked beside ribs!
             const u = (cyc - 9.2) / 1.8;
-            spY = sin(u * PI) * 0.05;
+            spY = sin(u * PI) * 0.04;
             spX = 0.04 + br;
             hdY = nearPlayer ? playerRelYaw * 0.85 : sin(time * 0.8 + ph) * 0.20;
             hdX = nearPlayer ? -0.02 + sin(u * PI) * 0.05 : 0.06;
-            aRx = 0.30; aRz = -0.05; fRx = 0.32;
-            aLx = 0.30; aLz = 0.05;  fLx = 0.32;
+            aRx = 0.24; aRz = -0.06; fRx = 0.28;
+            aLx = 0.24; aLz = 0.06;  fLx = 0.28;
             holdPitcher = 0; holdDrink = 0; pitcherTilt = 0;
-            tgtLx = 0.20; tgtLy = 1.08; tgtLz = 0.40;
-            tgtRx = -0.20; tgtRy = 1.08; tgtRz = 0.40;
+            tgtLx = 0.26; tgtLy = 1.04; tgtLz = 0.30;
+            tgtRx = -0.26; tgtRy = 1.04; tgtRz = 0.30;
             if (wp.drinkGrp) {
-              wp.drinkGrp.position.set(0.08, 1.07, 1.08);
+              wp.drinkGrp.position.set(0.06, 1.07, 1.02);
               wp.liq.scale.y = 1.12;
               wp.foam.visible = wp.straw.visible = wp.lime.visible = true;
             }
           }
         } else if (npc.role === 'boatyard' || npc.role === 'bike') {
-          // Mechanic ("Sal"): grips wrench solidly on brass engine part, pauses cleanly with hands at rest!
+          // Mechanic ("Sal"): real RPM male human gripping wrench cleanly at counter!
           const turn = sin(time * 3.4 + ph);
           const pauseCheck = sin(time * 0.55 + ph) > 0.52;
-          spX = (pauseCheck ? 0.04 : 0.12) + br;
+          spX = (pauseCheck ? 0.04 : 0.10) + br;
           spY = pauseCheck && nearPlayer ? playerRelYaw * 0.22 : 0.06;
           hdY = nearPlayer ? playerRelYaw * 0.80 : sin(time * 0.7 + ph) * 0.16;
-          hdX = nearPlayer && pauseCheck ? -0.02 : 0.24;
+          hdX = nearPlayer && pauseCheck ? -0.02 : 0.22;
           if (pauseCheck) {
-            aRx = 0.30; aRz = -0.05; fRx = 0.32;
-            aLx = 0.30; aLz = 0.05;  fLx = 0.32;
+            aRx = 0.24; aRz = -0.06; fRx = 0.28;
+            aLx = 0.24; aLz = 0.06;  fLx = 0.28;
             holdWrench = 0;
-            tgtLx = 0.20; tgtLy = 1.09; tgtLz = 0.40;
-            tgtRx = -0.20; tgtRy = 1.09; tgtRz = 0.40;
+            tgtLx = 0.26; tgtLy = 1.05; tgtLz = 0.32;
+            tgtRx = -0.26; tgtRy = 1.05; tgtRz = 0.32;
           } else {
-            aRx = 0.68 + turn * 0.06; aRz = -0.08; fRx = 0.52;
-            aLx = 0.62; aLz = 0.08; fLx = 0.48;
+            aRx = 0.62 + turn * 0.06; aRz = -0.08; fRx = 0.48;
+            aLx = 0.48; aLz = 0.08; fLx = 0.42;
             holdWrench = 1;
-            tgtRx = -0.05 + turn * 0.06; tgtRy = 1.22 + cos(time * 3.4 + ph) * 0.025; tgtRz = 0.58;
-            tgtLx = 0.14; tgtLy = 1.15; tgtLz = 0.62;
+            tgtRx = -0.10 + turn * 0.05; tgtRy = 1.20 + cos(time * 3.4 + ph) * 0.02; tgtRz = 0.52;
+            tgtLx = 0.18; tgtLy = 1.12; tgtLz = 0.46;
           }
           if (npc.workProps.part) {
             npc.workProps.part.rotation.y += dt * (pauseCheck ? 0 : 0.35);
@@ -773,8 +781,8 @@ export function createNPCManager({
           hdX = -0.04 + sin(time * 0.7 + ph) * 0.04;
           aRx = 0.52 + jig; aRz = -0.06; fRx = 0.52;
           aLx = 0.50; aLz = 0.06; fLx = 0.54;
-          tgtRx = -0.16; tgtRy = 1.06 + jig * 0.18; tgtRz = 0.38;
-          tgtLx = 0.04;  tgtLy = 1.12 + sin(crank) * 0.045; tgtLz = 0.48 + cos(crank) * 0.045;
+          tgtRx = -0.18; tgtRy = 1.06 + jig * 0.18; tgtRz = 0.38;
+          tgtLx = 0.08;  tgtLy = 1.10 + sin(crank) * 0.04; tgtLz = 0.46 + cos(crank) * 0.04;
           if (npc.workProps.rodGrp) {
             npc.workProps.rodGrp.rotation.x = -jig * 0.72 + sin(time * 1.4 + ph) * 0.025;
           }
