@@ -4,8 +4,16 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
+## 2026-12-25 — Replace tire-like boat tracks with smooth full-beam V-hull drag trough (PR #7)
+- **Branch:** `fix/boat-hull-drag-trough` (auto-merged to `main`)
+- **What changed:**
+  - `src/engine/bicycle.js`: Added dedicated `style = 3` mode to the existing single-draw-call `tireTracks` shader representing a **full-beam deep-V fiberglass hull drag trough** — smooth wide flattened sand bed (obliterating underlying beach wind-ripples across the hull bottom), central V-keel groove, subtle continuous longitudinal strake/chine glide lines, rounded sunlit outer displaced-sand berms, and analytic cross-section slope normals (`ny = 0`). Also removed the transverse `cos(vUv.y * 28.)` rubber-lug cross-stripes from `style = 2` bike skid furrows.
+  - `src/game/openWater.js`: Replaced the twin narrow `±0.62 m` (`width = 0.72`) tire-style boat stamps in `stepSand` with one wide `2.68 m` `style = 3` hull trough every `0.26 m` (`length = stepL * 1.48`, seamlessly feathered `0.18` overlap, half the ring-buffer usage so marks persist ~96 m). Flattened sand `clods` geometry (`scale 1.2, 0.34, 1.0`), matched beach sand tint (`#d4bc88`), and grounded them onto `sandSurfaceY + 0.014` along the outer berm edges instead of floating dodecahedra.
+- **Why:** Screenshot showed the PR #6 twin `style = 2` strips looked like ladder-ribbed rubber tank/tractor tire tracks with untouched wavy sand ripples running straight down the middle, plus two floating faceted brown clod pebbles.
+
 ## 2026-12-25 — Fix bicycle gravity/airtime, saddle seating, mount/dismount & boat sand drag tracks (PR #6)
-- **Branch:** `fix/bike-gravity-saddle-mount-boat-sand-tracks` (auto-merged to `main`)
+- **Commit:** `565148b` (merged from `fix/bike-gravity-saddle-mount-boat-sand-tracks`)
+- **Branch:** `main`
 - **What changed:**
   - `src/game/openWater.js`:
     - **Saddle seating:** Anchored `poseRiderOnBike` sit-bones squarely on the padded leather rear saddle (`SADDLE_Y + 0.038 + sc*0.075 - sb*0.035 - landDip*0.55`, `SADDLE_Z - 0.025 + sc*0.045 - brk*0.03 + sb*0.04`), eliminating the forward offset that hovered the rider over the frame crossbar; tightened standing-climb trigger (`speed > 1.8`, `slope > 0.12`).

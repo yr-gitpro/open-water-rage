@@ -5870,7 +5870,7 @@ function stepCharEnvInteract(idx,o,active,dt,isAir){
 const dum=new T.Object3D();dum.rotation.order='YXZ';
 function decals(geo,mat,n){const m=new T.InstancedMesh(geo,mat,n);dum.scale.set(0,0,0);dum.updateMatrix();for(let i=0;i<n;i++){m.setMatrixAt(i,dum.matrix);m.setColorAt(i,new T.Color(1,1,1));}m.frustumCulled=false;m.receiveShadow=true;m.userData.i=0;m.userData.die=new Array(n).fill(Infinity);scene.add(m);return m;}
 function stamp(m,x,y,z,rx,ry,rz,sx,sz,wet){const i=m.userData.i++%m.count;dum.position.set(x,y,z);dum.rotation.set(rx,ry,rz);dum.scale.set(sx,1,sz);dum.updateMatrix();m.userData.die[i]=wet?time+7+random()*5:Infinity;m.setMatrixAt(i,dum.matrix);m.setColorAt(i,new T.Color().setScalar(wet?.65:1));m.instanceMatrix.needsUpdate=m.instanceColor.needsUpdate=true;}
-const clods=decals(new T.DodecahedronGeometry(.075,0),new T.MeshStandardMaterial({color:lin('#c4aa7c'),map:sandTex,roughness:1}),700);
+const clods=decals((()=>{const g=new T.DodecahedronGeometry(.075,0);g.scale(1.2,.34,1.0);return g;})(),new T.MeshStandardMaterial({color:lin('#d4bc88'),map:sandTex,roughness:1}),700);
 /* deformable sand: a fine height-field that follows you and keeps what presses into it */
 const DN=181,DC=.085,DH=90,DL=46,NN=DN*DN;
 function setAttrRange(attr,offset,count){if(attr.clearUpdateRanges){attr.clearUpdateRanges();if(count!==-1)attr.addUpdateRange(offset,count);}else if(attr.updateRange){attr.updateRange.offset=offset;attr.updateRange.count=count;}}
@@ -5947,20 +5947,18 @@ function stepSand(dt){
  if(mv){
   const d=hypot(S.x-trkX,S.z-trkZ);
   if(d>4){trkX=S.x;trkZ=S.z;}
-  else if(d>=.22){const n=Math.ceil(d/.22),stepL=d/n,wetS=s.y<.45;
+  else if(d>=.26){const n=Math.ceil(d/.26),stepL=d/n,wetS=s.y<.45;
    const segYaw=atan2(S.x-trkX,S.z-trkZ),alongDot=abs(((S.x-trkX)*fx+(S.z-trkZ)*fz)/d);
-   const trkYaw=alongDot>.35?S.h:segYaw,rx=fz,rz=-fx,eps=.25;
+   const trkYaw=alongDot>.35?S.h:segYaw,eps=.25;
    for(let k=1;k<=n;k++){
     const px=trkX+(S.x-trkX)*k/n,pz=trkZ+(S.z-trkZ)*k/n;
     press(px,pz,S.h,1.32,.44,wetS?.11:.16,true);
     const gX=(footGround(s.o,px+eps,pz)-footGround(s.o,px-eps,pz))/(2*eps);
     const gZ=(footGround(s.o,px,pz+eps)-footGround(s.o,px,pz-eps))/(2*eps);
-    for(const side of[-1,1]){
-     const bx=px+rx*side*.62,bz=pz+rz*side*.62,by=sandSurfaceY(s.o,bx,bz);
-     tireTracks.stamp(bx,by,bz,trkYaw,.72,stepL*1.55,wetS,2,-gX,1,-gZ);
-    }
+    const py=sandSurfaceY(s.o,px,pz);
+    tireTracks.stamp(px,py,pz,trkYaw,2.68,stepL*1.48,wetS,3,-gX,1,-gZ);
    }
-   if(random()<d){const q=(random()<.5?-1:1)*(1.1+random()*.6),x=S.x+fz*q,z=S.z-fx*q,c=.4+random()*1.3;stamp(clods,x,ground(s.o,x,z)+.17,z,random()*3,random()*3,0,c,c,wetS);}
+   if(random()<d*.8){const q=(random()<.5?-1:1)*(1.06+random()*.32),x=S.x+fz*q,z=S.z-fx*q,c=.5+random()*1.1;stamp(clods,x,sandSurfaceY(s.o,x,z)+.014,z,(random()-.5)*.2,random()*3,(random()-.5)*.2,c,c,wetS);}
    trkX=S.x;trkZ=S.z;}
   for(let i=min(20,sp*.9)*dt*60|0;i>0;i--){const q=random()<.5?-1:1,r=1+random()*2,out=random()*sp*.2*q,along=random()*sp*.35;
    sandGrain(S.x+fx*r+fz*q,s.y+.15,S.z+fz*r-fx*q,fx*along+fz*out,1+random()*sp*.22,fz*along-fx*out,s.y,.052);}
