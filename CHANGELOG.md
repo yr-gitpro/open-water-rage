@@ -4,8 +4,21 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
+## 2026-12-25 — Serverless zero-lag WebRTC P2P multiplayer (PR #8)
+- **Branch:** `feat/webrtc-p2p-multiplayer` (auto-merged to `main`)
+- **What changed:**
+  - `package.json` / `package-lock.json`: Added `peerjs` (`^1.5.5`, 0 vulnerabilities) for serverless signaling handshake on GitHub Pages — dynamically imported ONLY when multiplayer is opened (0 bytes / 0 CPU cost in single-player).
+  - `src/engine/multiplayer.js` *(new)*: Built a full P2P mesh WebRTC engine (up to 4 players: Host + 3 guests) using dual channels per peer on one shared `RTCPeerConnection`:
+    - Reliable JSON control channel (`ow-ctrl`) for room membership, peer-list mesh wiring, world sync (`todMode`, `autoT`, `waveStr`, `windStr`), race countdown triggers, and `2.5 s` RTT ping probes.
+    - Negotiated unreliable unordered UDP-like binary channel (`ow-fast`, `id: 42`, `ordered: false, maxRetransmits: 0`, `binaryType: 'arraybuffer'`) streaming compact **60-byte `DataView` packets at 20 Hz** (~1.2 kB/s per peer, zero head-of-line stalling, zero JSON GC).
+    - Pre-allocated 8-slot snapshot ring buffers per peer, clock-offset tracking, adaptive jitter-buffer interpolation (`75–160 ms`), shortest-angle yaw interpolation, bounded velocity dead-reckoning (`<= 0.18 s`), and teleport snap (`> 30 m`).
+  - `src/game/openWater.js`: Replaced the dead `window.claude.use('room')` stub (which hid `#mp` on GitHub Pages) with live P2P free-roam (boats, on-foot captains, and bicycles) plus synchronized 2–4 player 6-gate boat races. Cloned the clean lightweight `ghost` boat shell (captured before async GLB crew load — zero heavy `SkinnedMesh` clones, zero extra shadow-pass cost), built a sleek ~200-tri articulated remote captain + bike silhouette with distance LOD (captain hidden `>220 m`, spray `<160 m`), one-time cached `CanvasTexture` nametag sprites, geometry/texture disposal on leave, gentle boat-to-boat elastic bounce, host weather/time-of-day sync, colored radar blips, live RTT badge (`⚑ 2 · 28ms`), and `?room=CODE` invite-link pre-fill.
+  - `index.html` & `src/styles/hud.css`: Restyled `#mp` as **`⚑ Multi`** with player name input, **Host room**, **5-char Code + Join**, **Copy link**, live colored peer list with RTT/UDP status, **Start race** (host), and **Leave**.
+- **Why:** Enable real low-lag multiplayer natively on static GitHub Pages without dedicated game servers, keeping single-player startup and FPS unaffected.
+
 ## 2026-12-25 — Replace tire-like boat tracks with smooth full-beam V-hull drag trough (PR #7)
-- **Branch:** `fix/boat-hull-drag-trough` (auto-merged to `main`)
+- **Commit:** `54354f5` (merged from `fix/boat-hull-drag-trough`)
+- **Branch:** `main`
 - **What changed:**
   - `src/engine/bicycle.js`: Added dedicated `style = 3` mode to the existing single-draw-call `tireTracks` shader representing a **full-beam deep-V fiberglass hull drag trough** — smooth wide flattened sand bed (obliterating underlying beach wind-ripples across the hull bottom), central V-keel groove, subtle continuous longitudinal strake/chine glide lines, rounded sunlit outer displaced-sand berms, and analytic cross-section slope normals (`ny = 0`). Also removed the transverse `cos(vUv.y * 28.)` rubber-lug cross-stripes from `style = 2` bike skid furrows.
   - `src/game/openWater.js`: Replaced the twin narrow `±0.62 m` (`width = 0.72`) tire-style boat stamps in `stepSand` with one wide `2.68 m` `style = 3` hull trough every `0.26 m` (`length = stepL * 1.48`, seamlessly feathered `0.18` overlap, half the ring-buffer usage so marks persist ~96 m). Flattened sand `clods` geometry (`scale 1.2, 0.34, 1.0`), matched beach sand tint (`#d4bc88`), and grounded them onto `sandSurfaceY + 0.014` along the outer berm edges instead of floating dodecahedra.
