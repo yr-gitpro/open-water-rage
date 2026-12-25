@@ -1301,7 +1301,7 @@ const sandSurfaceY=(o,x,z)=>{
   }
  }
  return gy;};
-const wildlifeMgr=createWildlifeManager({T,M,PM,lin,V3,pierWoodM,oakDarkM:propKit.oakDarkM,teakPropM:propKit.teakPropM,stoneM,ropeTex,ropeNormal,wave,edge,ground,sandSurfaceY,U});
+const wildlifeMgr=createWildlifeManager({T,M,PM,lin,V3,pierWoodM,oakDarkM:propKit.oakDarkM,teakPropM:propKit.teakPropM,stoneM,ropeTex,ropeNormal,wave,edge,ground,sandSurfaceY,U,sandGrain:(...a)=>{if(typeof sandGrain==='function')sandGrain(...a);}});
 /* beacon and gulls */
 const bea=new T.Group();scene.add(bea);bea.position.set(-60,0,230);
 const coreM=glow('#ff4d1c',5.2),ringM=glow('#ff4d1c',2.8),beamM=new T.MeshBasicMaterial({color:lin('#ff4d1c'),transparent:true,opacity:.28,blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide,fog:false});
@@ -1829,7 +1829,10 @@ function stepBike(dt,o){
  const tmpP=V3(bike.x,bike.y,bike.z);
  resolveCols(o,tmpP,.56);resolveBoatCol(tmpP,.60);
  if(hypot(tmpP.x-bike.x,tmpP.z-bike.z)>.06){bike.speed*=.45;bike.x=tmpP.x;bike.z=tmpP.z;}
- bike.y=max(footGround(o,bike.x,bike.z),wave(bike.x,bike.z)-.28);
+ const hF2=footGround(o,bike.x+fx*BIKE_GEO.FRONT_Z,bike.z+fz*BIKE_GEO.FRONT_Z);
+ const hR2=footGround(o,bike.x+fx*BIKE_GEO.REAR_Z,bike.z+fz*BIKE_GEO.REAR_Z);
+ bike.y=max((hF2+hR2)*.5,wave(bike.x,bike.z)-.28);
+ bike.pitch+=(-atan2(hF2-hR2,BIKE_GEO.WB)-bike.pitch)*min(1,dt*10);
 
  const isStopped=abs(bike.speed)<.65&&!pedalIn;
  const prevSB=bike.stopBlend;
@@ -1844,7 +1847,8 @@ function stepBike(dt,o){
  const turnRoll=clamp(-bike.speed*yawRate*.11,-.42,.42);
  const climbRock=sin(bike.crankAng)*.065*bike.standClimb;
  const restLean=.195*bike.stopBlend;
- const tgtRoll=turnRoll*(1-bike.stopBlend)+climbRock*(1-bike.stopBlend)+restLean;
+ const skidWobble=(bike.skidAmt&&onSand)?sin(time*17)*.055*bike.skidAmt:0;
+ const tgtRoll=turnRoll*(1-bike.stopBlend)+climbRock*(1-bike.stopBlend)+restLean+skidWobble;
  bike.roll+=(tgtRoll-bike.roll)*min(1,dt*8.5);
 
  const dWheel=(bike.speed/BIKE_GEO.WHEEL_R)*dt;
@@ -3671,7 +3675,8 @@ function crashEject(o,fx,fz,impactSpd){
   m.g.position.set(0,0,0);m.g.rotation.set(0,0,0);
   walker.add(m.g);procWalker.visible=false;
  }else{procMen[0].g.visible=false;procWalker.visible=true;}
- Object.assign(sl.shadow.camera,{left:-24,right:24,top:24,bottom:-24,far:96});sl.shadow.camera.updateProjectionMatrix();sl.target=walker;
+ const _shR=qIdx>=3?16:12;
+ Object.assign(sl.shadow.camera,{left:-_shR,right:_shR,top:_shR,bottom:-_shR,far:72});sl.shadow.camera.updateProjectionMatrix();sl.target=walker;
  if(!found.has(ikey(o))){found.add(ikey(o));cash+=250;save();}
  shake=1.35;thud(1);setTimeout(()=>sputterSound(),240);
  const cy=max(0,ground(o,S.x,S.z));
@@ -3961,7 +3966,8 @@ function enterFoot(o,keepBoat){if(typeof resetEnvFoot==='function'){resetEnvFoot
   walker.add(m.g);procWalker.visible=false;walker.visible=true;
  }else{procMen[0].g.visible=false;procWalker.visible=true;walker.visible=true;}
  poseCapDisembark(0,o);
- Object.assign(sl.shadow.camera,{left:-24,right:24,top:24,bottom:-24,far:96});sl.shadow.camera.updateProjectionMatrix();sl.target=walker;
+ const _shR=qIdx>=3?16:12;
+ Object.assign(sl.shadow.camera,{left:-_shR,right:_shR,top:_shR,bottom:-_shR,far:72});sl.shadow.camera.updateProjectionMatrix();sl.target=walker;
  if(!found.has(ikey(o))){found.add(ikey(o));cash+=250;save();chime(2);}
  toast(curSh<-1?`Beached on ${o.name}! Climbing out — tie rope [E] at bow`:dp<20?`Docked at ${o.name} · Stepping onto pier!`:`Landed on ${o.name} · Climbing ashore`);if(AC)tone(520,0,.22,.16,740);}
 function exitFoot(quiet){if(typeof resetEnvFoot==='function'){resetEnvFoot(0);resetEnvFoot(1);}
@@ -5083,6 +5089,7 @@ function setQuality(i,quiet){
  qIdx=(i+QPRES.length)%QPRES.length;const qp=QPRES[qIdx];U.detail.value=qp.det;
  const old=water.geometry;water.geometry=makeWaterGeo(qp.nw);old.dispose();
  if(sl.shadow.mapSize.x!==qp.sh){sl.shadow.mapSize.set(qp.sh,qp.sh);if(sl.shadow.map){sl.shadow.map.dispose();sl.shadow.map=null;}}
+ if(onFoot){const _shR=qIdx>=3?16:12;Object.assign(sl.shadow.camera,{left:-_shR,right:_shR,top:_shR,bottom:-_shR,far:72});sl.shadow.camera.updateProjectionMatrix();}
  drs.reset(1);q=1;
  resize();syncBar();if(!quiet){save();toast('Quality: '+qp.name+' (Auto-DRS)');}}
 addEventListener('resize',()=>dirty=true);
@@ -5844,7 +5851,15 @@ function loop(now){
  if(U.imp.value.w>0){U.imp.value.z+=dt;if(U.imp.value.z>3.2)U.imp.value.w=0;}
  radome.rotation.y=time*2.2;
  const nt=U.night.value,dsk=max(0,.35-U.sun.value.y);
- boatLight.position.set(0,.95,.1).applyMatrix4(boat.matrixWorld);boatLight.intensity=(nt*2.4+dsk*2.2)*3.2;
+ if(onFoot&&bike.active&&bike.riding){
+  const bfx=sin(bike.yaw),bfz=cos(bike.yaw);
+  boatLight.distance=12;
+  boatLight.position.set(bike.x+bfx*1.45,bike.y+0.95,bike.z+bfz*1.45);
+  boatLight.intensity=(nt*2.8+dsk*2.4)*3.6;
+ }else{
+  boatLight.distance=7;
+  boatLight.position.set(0,.95,.1).applyMatrix4(boat.matrixWorld);boatLight.intensity=(nt*2.4+dsk*2.2)*3.2;
+ }
  deckLedM.color.copy(lin('#ffd9b0')).multiplyScalar(.5+nt*2.4+dsk*1.8);
  underGlowM.color.copy(lin('#6bd8ff')).multiplyScalar(.2+nt*2.6+dsk*1.2);
  headLedM.color.copy(lin('#fff6e0')).multiplyScalar(.6+nt*3.5+dsk*2);

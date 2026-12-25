@@ -5,7 +5,7 @@ const { sin, cos, atan2, hypot, min, max, abs, pow, PI, random } = Math;
 export function createWildlifeManager({
   T, M, PM, lin, V3,
   pierWoodM, oakDarkM, teakPropM, stoneM, ropeTex, ropeNormal,
-  wave, edge, ground, sandSurfaceY, U,
+  wave, edge, ground, sandSurfaceY, U, sandGrain,
 }) {
   const skiffs = [];
   const pelicans = [];
@@ -383,11 +383,12 @@ export function createWildlifeManager({
       for (const side of [-1, 1]) {
         for (let k = 0; k < 4; k++) {
           const lg = new T.Mesh(crabLegG, crabLegM);
+          const baseRy = side * (-0.35 + k * 0.22);
           lg.position.set(side * 0.142, 0.054, -0.06 + k * 0.042);
           lg.rotation.z = side * -0.42;
-          lg.rotation.y = side * (-0.35 + k * 0.22);
+          lg.rotation.y = baseRy;
           g.add(lg);
-          legRefs.push({ lg, side, idx: k });
+          legRefs.push({ lg, side, idx: k, baseRy });
         }
       }
 
@@ -395,7 +396,7 @@ export function createWildlifeManager({
       g.traverse((m) => { if (m.isMesh) m.userData.keepSeparate = true; });
       o.g.add(g);
       const c = {
-        g, o, wx, wz, homeAng: a,
+        g, o, wx, wz, homeAng: a, bigC, smlC, clawRaise: 0,
         vx: 0, vz: 0, stateT: 0.4 + random() * 1.4, moving: random() < 0.65,
         dirAng: random() * 6.283, ph: random() * 6.283, legRefs,
       };
@@ -448,6 +449,8 @@ export function createWildlifeManager({
   }
 
   const _dum = new T.Object3D();
+  const _crabUp = V3(0, 1, 0), _crabNorm = V3(0, 1, 0);
+  const _crabQ1 = new T.Quaternion(), _crabQ2 = new T.Quaternion();
 
   return {
     populateIsland(o, plazaG, pierLen) {
@@ -572,14 +575,36 @@ export function createWildlifeManager({
           } else {
             c.dirAng += PI * 0.75;
           }
-          c.g.rotation.y = c.dirAng + PI * 0.5;
           c.ph += dt * (flee ? 28 : 16);
           for (const lr of c.legRefs) {
-            lr.lg.rotation.z = lr.side * (-0.42 + sin(c.ph + lr.idx * 1.45) * 0.30);
+            const stPh = c.ph + lr.idx * 1.45 + (lr.side > 0 ? 0 : PI);
+            const lift = max(0, sin(stPh));
+            lr.lg.position.y = 0.054 + lift * 0.018;
+            lr.lg.rotation.z = lr.side * (-0.42 + (lift - 0.3) * 0.34);
+            lr.lg.rotation.y = lr.baseRy + cos(stPh) * 0.18;
+          }
+          if (flee && sandGrain && random() < dt * 10) {
+            const syP = sandSurfaceY(c.o, c.wx, c.wz);
+            sandGrain(c.wx + (random() - 0.5) * 0.18, syP + 0.03, c.wz + (random() - 0.5) * 0.18, -sin(c.dirAng) * 0.9 + (random() - 0.5) * 0.5, 0.5 + random() * 0.5, -cos(c.dirAng) * 0.9 + (random() - 0.5) * 0.5, syP - 0.02, 0.022);
           }
         }
-        // Always sync Y to exact rendered sand height (including live +0.12m sandMesh!)
+        // Defensive raised crusher claw when startled!
+        c.clawRaise += ((flee ? 1 : 0) - c.clawRaise) * min(1, dt * 10);
+        if (c.bigC && c.smlC) {
+          c.bigC.position.y = 0.075 + c.clawRaise * 0.058;
+          c.bigC.rotation.z = c.clawRaise * 0.48;
+          c.smlC.position.y = 0.068 + c.clawRaise * 0.042;
+          c.smlC.rotation.z = -c.clawRaise * 0.38;
+        }
+        // Align crab cleanly onto local beach slope normal & sync Y to exact rendered sand height
         const sy = sandSurfaceY(c.o, c.wx, c.wz);
+        const eps = 0.25;
+        const gX = (sandSurfaceY(c.o, c.wx + eps, c.wz) - sandSurfaceY(c.o, c.wx - eps, c.wz)) / (2 * eps);
+        const gZ = (sandSurfaceY(c.o, c.wx, c.wz + eps) - sandSurfaceY(c.o, c.wx, c.wz - eps)) / (2 * eps);
+        _crabNorm.set(-gX, 1, -gZ).normalize();
+        _crabQ1.setFromUnitVectors(_crabUp, _crabNorm);
+        _crabQ2.setFromAxisAngle(_crabUp, c.dirAng + PI * 0.5);
+        c.g.quaternion.copy(_crabQ1).multiply(_crabQ2);
         c.g.position.set(c.wx - c.o.x, sy + 0.012, c.wz - c.o.z);
       }
 

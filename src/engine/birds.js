@@ -30,6 +30,27 @@ export function createBirdManager({ T, M, lin, V3, scene, edge, sandSurfaceY, gu
   const tipM = M('#1d2126', 0.62, 0.0, { side: T.DoubleSide });
   const beakM = M('#e8a628', 0.42, 0.0);
 
+  // Shared zero-shadow-cost soft contact shadow blob for shorebirds (scales down smoothly with altitude)
+  const blobCv = document.createElement('canvas');
+  blobCv.width = blobCv.height = 64;
+  const blobCtx = blobCv.getContext('2d');
+  const blobGrd = blobCtx.createRadialGradient(32, 32, 3, 32, 32, 30);
+  blobGrd.addColorStop(0, 'rgba(8,10,14,0.44)');
+  blobGrd.addColorStop(0.55, 'rgba(8,10,14,0.18)');
+  blobGrd.addColorStop(1, 'rgba(8,10,14,0)');
+  blobCtx.fillStyle = blobGrd;
+  blobCtx.fillRect(0, 0, 64, 64);
+  const birdBlobGeo = new T.PlaneGeometry(1, 1);
+  birdBlobGeo.rotateX(-PI / 2);
+  const birdBlobMat = new T.MeshBasicMaterial({
+    map: new T.CanvasTexture(blobCv),
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+
   const innerWingG = new T.BufferGeometry();
   innerWingG.setAttribute('position', new T.Float32BufferAttribute([
     0, 0.02, 0.16, 0, 0, -0.14, 0.62, 0.06, 0.06,
@@ -177,8 +198,13 @@ export function createBirdManager({ T, M, lin, V3, scene, edge, sandSurfaceY, gu
         root.add(fallback.g, glbHolder);
         scene.add(root);
 
+        const shadowBlob = new T.Mesh(birdBlobGeo, birdBlobMat);
+        shadowBlob.position.set(wx, wy - 0.195, wz);
+        shadowBlob.scale.setScalar(i % 3 === 0 ? 0.72 : 0.58);
+        scene.add(shadowBlob);
+
         const bird = {
-          o, root, fallback, glbHolder,
+          o, root, fallback, glbHolder, shadowBlob,
           kind: i % 3 === 0 ? 'wader' : 'gull',
           targetSpan: i % 3 === 0 ? 1.38 : 1.15,
           homeX: wx, homeY: wy, homeZ: wz,
@@ -209,8 +235,12 @@ export function createBirdManager({ T, M, lin, V3, scene, edge, sandSurfaceY, gu
         const glbHolder = new T.Group();
         root.add(fallback.g, glbHolder);
         scene.add(root);
+        const shadowBlob = new T.Mesh(birdBlobGeo, birdBlobMat);
+        shadowBlob.position.set(wx, wy - 0.195, wz);
+        shadowBlob.scale.setScalar(0.56);
+        scene.add(shadowBlob);
         const bird = {
-          o, root, fallback, glbHolder,
+          o, root, fallback, glbHolder, shadowBlob,
           kind: 'gull', targetSpan: 1.32,
           homeX: wx, homeY: wy, homeZ: wz,
           x: wx, y: wy, z: wz,
@@ -232,6 +262,7 @@ export function createBirdManager({ T, M, lin, V3, scene, edge, sandSurfaceY, gu
       for (const b of o.birds) {
         b.disposed = true;
         if (b.root.parent) b.root.parent.remove(b.root);
+        if (b.shadowBlob && b.shadowBlob.parent) b.shadowBlob.parent.remove(b.shadowBlob);
         const i = shoreBirds.indexOf(b);
         if (i >= 0) shoreBirds.splice(i, 1);
       }
@@ -240,8 +271,13 @@ export function createBirdManager({ T, M, lin, V3, scene, edge, sandSurfaceY, gu
 
     setMirrorHidden(hidden) {
       for (const b of shoreBirds) {
-        if (hidden) { b._pre = b.root.visible; b.root.visible = false; }
-        else if (b._pre !== undefined) b.root.visible = b._pre;
+        if (hidden) {
+          b._pre = b.root.visible; b.root.visible = false;
+          if (b.shadowBlob) { b._preS = b.shadowBlob.visible; b.shadowBlob.visible = false; }
+        } else {
+          if (b._pre !== undefined) b.root.visible = b._pre;
+          if (b.shadowBlob && b._preS !== undefined) b.shadowBlob.visible = b._preS;
+        }
       }
     },
 
@@ -305,7 +341,11 @@ export function createBirdManager({ T, M, lin, V3, scene, edge, sandSurfaceY, gu
       // 2. Update reactive beach & pier shorebirds (Alert -> Startle Flight -> Soaring Circle -> Return Landing!)
       for (const b of shoreBirds) {
         const dPlayer = hypot(b.x - refX, b.z - refZ);
-        if (dPlayer > 145) { b.root.visible = false; continue; }
+        if (dPlayer > 145) {
+          b.root.visible = false;
+          if (b.shadowBlob) b.shadowBlob.visible = false;
+          continue;
+        }
         b.root.visible = true;
 
         // Find nearest moving human/bicycle threat
@@ -421,6 +461,17 @@ export function createBirdManager({ T, M, lin, V3, scene, edge, sandSurfaceY, gu
 
         b.root.position.set(b.x, b.y, b.z);
         b.root.rotation.set(b.pitch, b.yaw, b.bank, 'YXZ');
+        if (b.shadowBlob) {
+          const gY = b.isPier ? (b.homeY - 0.195) : sandSurfaceY(b.o, b.x, b.z) + 0.025;
+          const alt = max(0, b.y - 0.20 - gY);
+          const showS = alt < 7.5 && (!b.isPier || hypot(b.x - b.homeX, b.z - b.homeZ) < 0.7);
+          b.shadowBlob.visible = showS;
+          if (showS) {
+            const baseS = b.kind === 'wader' ? 0.74 : 0.58;
+            b.shadowBlob.position.set(b.x, gY, b.z);
+            b.shadowBlob.scale.setScalar(baseS * (1 - alt / 8.5));
+          }
+        }
       }
     },
   };

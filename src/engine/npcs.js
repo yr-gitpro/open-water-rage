@@ -141,6 +141,27 @@ export function createNPCManager({
   const eyeWhiteM = new THREE.MeshStandardMaterial({ color: lin('#f2efe9'), roughness: 0.2, metalness: 0 });
   const eyeIrisM = new THREE.MeshStandardMaterial({ color: lin('#261a12'), roughness: 0.15, metalness: 0.1 });
 
+  // Shared zero-shadow-cost soft radial contact shadow decal for all NPCs
+  const blobCv = document.createElement('canvas');
+  blobCv.width = blobCv.height = 64;
+  const blobCtx = blobCv.getContext('2d');
+  const blobGrd = blobCtx.createRadialGradient(32, 32, 4, 32, 32, 31);
+  blobGrd.addColorStop(0, 'rgba(8,10,14,0.46)');
+  blobGrd.addColorStop(0.55, 'rgba(8,10,14,0.20)');
+  blobGrd.addColorStop(1, 'rgba(8,10,14,0)');
+  blobCtx.fillStyle = blobGrd;
+  blobCtx.fillRect(0, 0, 64, 64);
+  const npcBlobGeo = new THREE.PlaneGeometry(0.95, 0.95);
+  npcBlobGeo.rotateX(-PI / 2);
+  const npcBlobMat = new THREE.MeshBasicMaterial({
+    map: new THREE.CanvasTexture(blobCv),
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+
   function addM(geo, mat, x, y, z, par) {
     const o = new THREE.Mesh(geo, mat);
     o.position.set(x, y, z);
@@ -324,12 +345,14 @@ export function createNPCManager({
 
       // Apply subtle role outfit tint so Sal (Boatyard), Maya (Café), and Gus (Pier) each look distinct!
       const tint = lin(ar.clothTint);
+      const glbMeshes = [];
       clone.traverse((o) => {
         if (!o.isMesh) return;
         o.castShadow = false;
         o.receiveShadow = true;
         o.frustumCulled = false;
         o.userData.keepSeparate = true;
+        glbMeshes.push(o);
         const mats = Array.isArray(o.material) ? o.material : [o.material];
         const clonedMats = mats.map((m) => {
           if (!m) return m;
@@ -388,6 +411,8 @@ export function createNPCManager({
 
       npc.glbHolder.add(clone);
       npc.glbModel = clone;
+      npc.glbMeshes = glbMeshes;
+      npc._castS = false;
       npc.glbBones = bones;
       npc.glbBaseQ = baseQ;
       npc.glbAttached = true;
@@ -437,6 +462,11 @@ export function createNPCManager({
       holder.position.set(x, y, z);
       holder.rotation.y = ry;
       par.add(holder);
+
+      const shadowBlob = new THREE.Mesh(npcBlobGeo, npcBlobMat);
+      shadowBlob.position.y = 0.022;
+      shadowBlob.userData.keepSeparate = true;
+      holder.add(shadowBlob);
 
       const fallback = buildFallbackCharacter(role);
       holder.add(fallback.root);
@@ -500,6 +530,13 @@ export function createNPCManager({
         const dist = hypot(dx, dz);
         const show = dist < 68;
         if (npc.holder.visible !== show) npc.holder.visible = show;
+        if (npc.glbMeshes) {
+          const castS = show && dist < 22;
+          if (npc._castS !== castS) {
+            npc._castS = castS;
+            for (let mi = 0; mi < npc.glbMeshes.length; mi++) npc.glbMeshes[mi].castShadow = castS;
+          }
+        }
         if (!show) continue;
 
         let playerRelYaw = 0, nearPlayer = false;

@@ -797,6 +797,21 @@ export function applyHumanEnvAwareness(opts) {
             else if (leftDot < -0.12 && !hitR && !heldDrink) { hitR = true; rig.wallPosR.set(wx, chestY, wz); }
           }
         }
+      } else {
+        const cr = c.r || 0.45;
+        const dx = footPos.x - c.x, dz = footPos.z - c.z;
+        const cd = hypot(dx, dz);
+        const edgeD = cd - cr;
+        if (edgeD > 0.10 && edgeD < 0.80 && cd > 1e-4) {
+          const nx = dx / cd, nz = dz / cd;
+          const wx = c.x + nx * cr, wz = c.z + nz * cr;
+          const leftDot = (wx - footPos.x) * lfX + (wz - footPos.z) * lfZ;
+          const fwdDot = (wx - footPos.x) * fwX + (wz - footPos.z) * fwZ;
+          if (fwdDot > -0.10 && fwdDot < 0.65) {
+            if (leftDot > 0.12 && !hitL) { hitL = true; rig.wallPosL.set(wx, chestY, wz); }
+            else if (leftDot < -0.12 && !hitR && !heldDrink) { hitR = true; rig.wallPosR.set(wx, chestY, wz); }
+          }
+        }
       }
     }
   }

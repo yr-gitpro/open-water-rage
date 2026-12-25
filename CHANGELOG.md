@@ -4,7 +4,19 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
+## 2026-12-25 — Pass 1: perf-safe graphics, shadows, and physics polish
+- **Branch:** `main`
+- **What changed:**
+  - `src/game/openWater.js`: Tightened on-foot directional shadow frustum from `±24 m` (`far: 96`) to `±12 m` on Low/Med/High and `±16 m` on Ultra (`far: 72`) with `setQuality` sync; repurposed the existing `boatLight` slot as a live bicycle headlamp beam at dusk/night when riding (`distance: 12`); updated `stepBike` to ground `bike.y` and `bike.pitch` at the post-move front/rear wheel midpoint and added subtle sand-skid fishtail wobble; passed existing `sandGrain` callback into `createWildlifeManager`.
+  - `src/engine/npcs.js`: Added one shared zero-shadow-cost soft contact-shadow blob decal under every NPC and toggled `castShadow` only on nearby visible GLB NPC meshes (`dist < 22 m`, cached in `npc.glbMeshes`).
+  - `src/engine/birds.js`: Added one shared soft contact-shadow blob decal under each shorebird that follows the sand/pier height beneath it, hides in the planar mirror pass, and scales down smoothly with altitude (removed on island unload).
+  - `src/engine/wildlife.js`: Aligned beach crabs to the live local sand surface normal using scratch quaternions, added alternating leg-lift gait, smooth defensive crusher-claw raise when fleeing, and fleeing sand puffs via the existing `sandGrain` emitter.
+  - `src/engine/humanCharacter.js`: Extended proximity wall hand-bracing in `applyHumanEnvAwareness` from `obb` boxes only to cylindrical/circle colliders (palm trunks, pier pilings, lighthouse base, barrels, boulders).
+- **Why:** Higher visual sharpness, grounding, and physical responsiveness across characters, NPCs, wildlife, and the bicycle with zero extra render passes, zero extra `PointLight` shader loops, zero per-frame allocations, and existing character architecture kept intact.
+- **Verification:** Local `npm.cmd run build` succeeded in 4.57s (`dist/assets/index-BrASXtOl.js` 491.78 kB / 181.81 kB gzip, +1.42 kB gzip vs baseline).
+
 ## 2026-12-25 — Set up push changelog and repo guidelines
+- **Commit:** `4b22d37`
 - **Branch:** `main`
 - **What changed:**
   - Added `CHANGELOG.md` (this file) to keep a chronological record of every push.
