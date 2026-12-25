@@ -4,8 +4,19 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
+## 2026-12-25 — Fix bicycle gravity/airtime, saddle seating, mount/dismount & boat sand drag tracks (PR #6)
+- **Branch:** `fix/bike-gravity-saddle-mount-boat-sand-tracks` (auto-merged to `main`)
+- **What changed:**
+  - `src/game/openWater.js`:
+    - **Saddle seating:** Anchored `poseRiderOnBike` sit-bones squarely on the padded leather rear saddle (`SADDLE_Y + 0.038 + sc*0.075 - sb*0.035 - landDip*0.55`, `SADDLE_Z - 0.025 + sc*0.045 - brk*0.03 + sb*0.04`), eliminating the forward offset that hovered the rider over the frame crossbar; tightened standing-climb trigger (`speed > 1.8`, `slope > 0.12`).
+    - **Gravity, airborne physics & pier drop-offs:** Added `vy`, `air`, `airT`, `landDip`, and `lastDryX/Y/Z` to `bike` (reset cleanly in `removeActiveBike`, `spawnAndRideBike`, `mountParkedBike`, `finishBikeDismount`). Replaced the hard `max((hF2+hR2)/2, wave - 0.28)` ground clamp with real ballistic gravity (`14.2 m/s²`), pier-edge/crest launch (`dropGap > 0.22` or wheel drop `> 0.55 m` — prevents rear wheel pinning on pier deck while front wheel plunges vertically), unobstructed horizontal flight over water while airborne, clamped land pitch (`±0.52 rad`), landing suspension dip + thud + sand puff, and deep-water splashdown auto-dismount into swimming with safe bike recovery at `lastDryX/Y/Z`. Guarded tire track decals and rolling audio with `!bike.air`.
+    - **Mount & dismount animation:** Implemented `mountState === 'mounting'` (`0.52 s`) and `'dismounting'` (`0.48 s`) with left-side standing hip/foot anchors, handlebars reached first, kickstand smoothly folding/dropping (`-1.35 * ksU`), gentle bike tilt, and quadratic Bezier right-leg swing arc cleanly over the rear saddle (using scratch vectors for zero per-frame GC). Immediate `quiet`/fast/airborne dismount preserved.
+    - **Boat drag tracks on sand:** Expanded `sandAt` shoreline margin (`shoreOf < 1.8`, `y > -0.15 && y < 2.6`), lowered boat drag threshold (`0.08 m/s` while rope-tied or crew-pushing, `0.28 m/s` otherwise), deepened deformable V-hull `press()` furrow (`wetS ? 0.11 : 0.16`, `hw = 1.32`), and stamped twin parallel bilge/keel striated drag furrows (`±0.62 m` side offset, `style = 2`, width `0.72`) every `0.22 m` using the existing single-draw-call `tireTracks.stamp(...)` instanced decal pool.
+- **Why:** Fixes all four gameplay/visual physics bugs reported in testing screenshots: hovering forward off the bicycle saddle, zero bicycle gravity / vertical pier nose-dive, instant teleport mounting/dismounting, and missing visible sand drag tracks when pushing/pulling the boat across the beach.
+
 ## 2026-12-25 — Fix HUD overlap, floating string lights, skiff collision, rock dome & pier climb (PR #5)
-- **Branch:** `fix/hud-stringlights-skiffs-rockdome-pierclimb` (auto-merged to `main`)
+- **Commit:** `f31a59f` (merged from `fix/hud-stringlights-skiffs-rockdome-pierclimb`)
+- **Branch:** `main`
 - **What changed:**
   - `src/styles/hud.css`: Stacked `#wh_p` (`WHISTLE BOAT`) and `#call_p` (`CALL PARTNER`) cleanly at `right: 12px` above `#bar` (`bottom: 62px / 98px`) instead of `right: calc(12px + 292px)` so they never overlap the bottom-right toolbar; raised `#rpop,#wpop,#wdpop` to `z-index: 8`.
   - `src/game/openWater.js`: Anchored pier festoon string lights strictly onto actual placed lantern collars (`y = 3.50`, `pz = 15`, `25`, and dynamic `lastLPz`) instead of hardcoded `min(pierLen+4, 36)`, and removed the broken `b1 -> b3` beach-spanning floating wire. Softened `graniteTex`/`graniteNormal` repeat (`1.5, 1.5`). Added `dome`/`baseY` support to `addOBBSurf` for natural curved rocks (`rTop = y + max.y * sy * 0.92`). Called `wildlifeMgr.resolveSkiffCols` alongside `resolveBoatCol` in walking, boarding, crash-slide, and bike loops.
