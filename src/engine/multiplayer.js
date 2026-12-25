@@ -89,7 +89,7 @@ function makeSnap() {
   return {
     t: 0, rxAt: 0, flags: 0, gate: 0, colorIdx: 1,
     bx: 0, bz: 0, bh: 0, bvx: 0, bvz: 0, bAlt: 0, bp: 0,
-    px: 0, py: 0, pz: 0, pyaw: 0, pspd: 0, raceFinish: 0,
+    px: 0, py: 0, pz: 0, pyaw: 0, pspd: 0, raceFinish: 0, drink: 0, sipping: 0,
   };
 }
 
@@ -484,7 +484,10 @@ export function createMultiplayerManager({
     slot.t = seqT;
     slot.rxAt = nowS;
     slot.flags = dv.getUint8(1);
-    slot.gate = dv.getUint8(2);
+    const gateByte = dv.getUint8(2);
+    slot.gate = gateByte & 0x0f;
+    slot.drink = (gateByte >> 4) & 0x07;
+    slot.sipping = (gateByte >> 7) & 1;
     slot.colorIdx = dv.getUint8(3);
     slot.bx = dv.getFloat32(8, true);
     slot.bz = dv.getFloat32(12, true);
@@ -1033,7 +1036,8 @@ export function createMultiplayerManager({
   function packLocalState(localState, nowS) {
     txView.setUint8(0, PKT_STATE);
     txView.setUint8(1, localState.flags & 0xff);
-    txView.setUint8(2, localState.gate & 0xff);
+    const gateByte = (localState.gate & 0x0f) | (((localState.drink | 0) & 0x07) << 4) | (localState.sipping ? 128 : 0);
+    txView.setUint8(2, gateByte);
     txView.setUint8(3, myColorIdx & 0xff);
     txView.setFloat32(4, nowS, true);
     txView.setFloat32(8, localState.bx, true);
@@ -1053,6 +1057,7 @@ export function createMultiplayerManager({
 
   function copySnap(dst, src) {
     dst.t = src.t; dst.flags = src.flags; dst.gate = src.gate; dst.colorIdx = src.colorIdx;
+    dst.drink = src.drink; dst.sipping = src.sipping;
     dst.bx = src.bx; dst.bz = src.bz; dst.bh = src.bh; dst.bvx = src.bvx; dst.bvz = src.bvz;
     dst.bAlt = src.bAlt; dst.bp = src.bp;
     dst.px = src.px; dst.py = src.py; dst.pz = src.pz; dst.pyaw = src.pyaw; dst.pspd = src.pspd;
@@ -1138,6 +1143,8 @@ export function createMultiplayerManager({
           p.out.t = renderT;
           p.out.flags = u > 0.5 ? b.flags : a.flags;
           p.out.gate = b.gate;
+          p.out.drink = u > 0.5 ? b.drink : a.drink;
+          p.out.sipping = u > 0.5 ? b.sipping : a.sipping;
           p.out.colorIdx = b.colorIdx;
           p.out.raceFinish = b.raceFinish;
           p.out.bx = lerp(a.bx, b.bx, u);

@@ -4,8 +4,16 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
+## 2026-12-25 — Sync remote friend held café drinks & sipping animations (PR #22)
+- **Branch:** `fix/mp-sync-friend-drinks` (auto-merged to `main`)
+- **What changed:**
+  - `src/engine/multiplayer.js`: Packed held `drink` (`0..4`: none, coconut, mango, espresso, coldbrew) and `sipping` (`0|1`) into the unused upper 4 bits of existing packet `byte 2` (`gate` stays `0..6` in lower 4 bits) — **zero extra packet bytes** and **zero extra relay messages**.
+  - `src/game/openWater.js`: Added cached `rig.drinkAnchor` (`loungeKit.createDrinkMesh`) and reused `_drinkSipPose()` so remote friends visibly hold and sip their exact drink while standing, walking, or reclining on a beach lounger (disposed cleanly on leave).
+- **Why:** Friends' café drinks and sip animations were local-only and invisible to other players in multiplayer.
+
 ## 2026-12-25 — Remote friend tire tracks, footprints, boat furrows & seated bike IK (PR #21)
-- **Branch:** `fix/remote-tracks-and-bike-rider` (auto-merged to `main`)
+- **Commit:** `57c15be` (merged from `fix/remote-tracks-and-bike-rider`)
+- **Branch:** `main`
 - **What changed:**
   - `src/game/openWater.js`:
     - Added optional `rootObj = walker` parameter to `_ikLeg()` and populated `toeL`/`toeR`/`soleH` on remote `boneWrap` so 2-bone Leg IK runs identically on remote Captain GLBs.

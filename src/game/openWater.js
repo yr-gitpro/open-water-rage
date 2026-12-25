@@ -5548,7 +5548,9 @@ if(mob||'ontouchstart'in window){
 /* multiplayer race over the artifact room: all state travels as presence */
 /* === ZERO-LAG WEBRTC P2P MULTIPLAYER (FREE-ROAM BOAT/FOOT/BIKE + 2–4P RACES) === */
 const MP={on:false,hold:false,host:false,code:'',gates:[],g:0,go:0,t0:0,f:0,beep:0};
-const _mpTx={flags:0,gate:0,bx:0,bz:0,bh:0,bvx:0,bvz:0,bAlt:0,bp:0,px:0,py:0,pz:0,pyaw:0,pspd:0,raceFinish:0};
+const _mpTx={flags:0,gate:0,drink:0,sipping:0,bx:0,bz:0,bh:0,bvx:0,bvz:0,bAlt:0,bp:0,px:0,py:0,pz:0,pyaw:0,pspd:0,raceFinish:0};
+const _DRINK_IDX={coconut:1,mango:2,espresso:3,coldbrew:4};
+const _rmtMouth=V3(0,.104,.144);
 const remoteRigs=new Map();
 const rng=a=>()=>{let t=a+=0x6D2B79F5;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296;};
 const clear=(x,z)=>{const ci=floor(x/CELL),cj=floor(z/CELL);for(let i=ci-1;i<=ci+1;i++)for(let j=cj-1;j<=cj+1;j++){const o=spec(i,j);if(o&&hypot(x-o.x,z-o.z)<o.r*1.25+25)return false;}return true;};
@@ -5676,12 +5678,14 @@ function createRemoteRig(name,colorIdx){
  cap.add(fallbackG);
  scene.add(cap);
  const tag=makeNameSprite(name,colHex);tag.visible=false;scene.add(tag);
- const rig={boat:bt,cap,fallbackG,armL,armR,legL,legR,glb:null,mixer:null,acts:null,bikeRig:null,ownedMats:null,isGLB:false,wIdle:1,wWalk:0,wRun:0,wheelRot:0,crankAng:0,bPitch:0,trkInit:false,rTrkX:0,rTrkZ:0,fTrkX:0,fTrkZ:0,fpInit:false,fpX:0,fpZ:0,fpSide:1,bTrkInit:false,bTrkX:0,bTrkZ:0,bOffSandT:0,tag,colorIdx,colHex,phase:0,name,bumpCd:0};
+ const drinkAnchor=new T.Group();drinkAnchor.visible=false;scene.add(drinkAnchor);
+ const rig={boat:bt,cap,fallbackG,armL,armR,legL,legR,glb:null,mixer:null,acts:null,bikeRig:null,ownedMats:null,isGLB:false,wIdle:1,wWalk:0,wRun:0,wheelRot:0,crankAng:0,bPitch:0,trkInit:false,rTrkX:0,rTrkZ:0,fTrkX:0,fTrkZ:0,fpInit:false,fpX:0,fpZ:0,fpSide:1,bTrkInit:false,bTrkX:0,bTrkZ:0,bOffSandT:0,drinkAnchor,drinkId:0,sipAnim:0,tag,colorIdx,colHex,phase:0,name,bumpCd:0};
  if(remoteCapTpl)upgradeRemoteRigToGLB(rig);
  return rig;}
 function disposeRemoteRig(rig){
  if(!rig)return;
  if(rig.mixer){rig.mixer.stopAllAction();if(rig.glb)rig.mixer.uncacheRoot(rig.glb);rig.mixer=null;}
+ if(rig.drinkAnchor){rig.drinkAnchor.clear();scene.remove(rig.drinkAnchor);}
  scene.remove(rig.boat);scene.remove(rig.cap);scene.remove(rig.tag);
  if(rig.fallbackG)rig.fallbackG.traverse(o=>{if(o.isMesh&&o.geometry)o.geometry.dispose();});
  /* Dispose only cloned peer suit materials — never shared readyplayer.me.glb buffers/textures! */
@@ -5798,6 +5802,8 @@ function netTick(dt){
  const wdCur=onFoot&&footIsle?max(0,wave(footPos.x,footPos.z)-footGround(footIsle,footPos.x,footPos.z)):0;
  _mpTx.flags=(onFoot?FLAG_ON_FOOT:0)|(bike.riding?FLAG_BIKE:0)|(K.sh?FLAG_SPRINT:0)|(wdCur>.88?FLAG_SWIM:0)|((footAir||bike.air)?FLAG_AIR:0)|(MP.f>0?FLAG_RACE_DONE:0)|(wdCur>.08?FLAG_IN_WATER:0)|((rest.state==='lounging'||rest.state==='enter')?FLAG_REST:0);
  _mpTx.gate=MP.on?MP.g:0;
+ _mpTx.drink=(onFoot&&heldDrink)?(_DRINK_IDX[heldDrink.id]||0):0;
+ _mpTx.sipping=(_mpTx.drink>0&&sipT>0)?1:0;
  _mpTx.bx=S.x;_mpTx.bz=S.z;_mpTx.bh=S.h;_mpTx.bvx=S.vx;_mpTx.bvz=S.vz;_mpTx.bAlt=S.y-S.pw;_mpTx.bp=S.p;
  _mpTx.px=onFoot?footPos.x:S.x;_mpTx.py=onFoot?footPos.y:S.y;_mpTx.pz=onFoot?footPos.z:S.z;
  _mpTx.pyaw=onFoot?footYaw:S.h;_mpTx.pspd=onFoot?(bike.riding?abs(bike.speed):walkSpd):hypot(S.vx,S.vz);
@@ -5969,7 +5975,7 @@ function netTick(dt){
       rig.cap.updateMatrixWorld(true);
      }
      _armRest(bw,'left',1,rig.cap,q.pyaw);
-     _armRest(bw,'right',1,rig.cap,q.pyaw);
+     if(!q.drink)_armRest(bw,'right',1,rig.cap,q.pyaw);
     }else if(isBike&&rig.boneWrap&&rig.boneWrap.standBones.length===rig.boneWrap.standQuats.length){
      /* Real seated + pedaling cyclist biomechanics with IK locked onto saddle, spinning pedals & grips! */
      const bw=rig.boneWrap,b=bw.bones,bDef=BIKE_DEFS[clamp(rig.colorIdx|0,0,BIKE_DEFS.length-1)];
@@ -6069,7 +6075,26 @@ function netTick(dt){
      rig.armL.rotation.x=-sin(rig.phase)*sw*.85;rig.armR.rotation.x=sin(rig.phase)*sw*.85;
     }
    }
-  }
+   /* Sync remote friend's held 3D café drink & sipping pose (standing, walking & beach lounging!) */
+   if(rig.drinkAnchor){
+    const dIdx=q.drink|0;
+    const showDrink=dIdx>0&&dIdx<=CAFE_DRINKS.length&&!isBike&&!isSwim&&rig.isGLB&&rig.boneWrap&&rig.boneWrap.bones.handR&&rig.boneWrap.bones.armR;
+    if(showDrink){
+     const dDef=CAFE_DRINKS[dIdx-1];
+     if(rig.drinkId!==dIdx){
+      rig.drinkAnchor.clear();
+      rig.drinkAnchor.add(loungeKit.createDrinkMesh(dDef.id));
+      rig.drinkId=dIdx;
+     }
+     rig.sipAnim+=((q.sipping?1:0)-rig.sipAnim)*min(1,dt*7);
+     _drinkSipPose(rig.boneWrap,dDef,rig.drinkAnchor,rig.cap,q.pyaw,isRest?1:0,rig.sipAnim,_rmtMouth);
+     rig.drinkAnchor.visible=true;
+    }else{
+     rig.drinkAnchor.visible=false;
+     rig.sipAnim=0;
+    }
+   }
+  }else if(rig.drinkAnchor){rig.drinkAnchor.visible=false;rig.sipAnim=0;}
   const rRest=(q.flags&FLAG_REST)!==0;
   const tx=rOnFoot?q.px:q.bx,ty=(rOnFoot?q.py+(rRest?1.48:2.08):g.y+2.35),tz=rOnFoot?q.pz:q.bz;
   const td=hypot(tx-refX,tz-refZ);
