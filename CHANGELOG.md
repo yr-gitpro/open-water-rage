@@ -4,8 +4,17 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
+## 2026-12-25 — Remove dummy crew from remote boats & seat real Captain GLB at helm (PR #23)
+- **Branch:** `fix/mp-remove-ghost-boat-crew` (auto-merged to `main`)
+- **What changed:**
+  - `src/game/openWater.js`:
+    - Tagged `procMen` groups (`userData._isProcCrew = true`) and stripped both low-poly orange-vest dummy crew figures from the `ghost` remote boat template so parked/unmanned remote boats have clean empty seats.
+    - When a remote friend is driving their boat (`!rOnFoot`), reused their existing `rig.cap` high-poly Captain GLB with `men[0].seatedQuats`/`men[0].seatedRawPos` seated at the helm (`x = -0.46`) — zero extra meshes or VRAM.
+- **Why:** Screenshot showed two unwanted low-poly orange-vest crew figures still sitting inside the friend's amber boat even while the real high-poly friend stood on the beach beside it.
+
 ## 2026-12-25 — Sync remote friend held café drinks & sipping animations (PR #22)
-- **Branch:** `fix/mp-sync-friend-drinks` (auto-merged to `main`)
+- **Commit:** `75f4ab5` (merged from `fix/mp-sync-friend-drinks`)
+- **Branch:** `main`
 - **What changed:**
   - `src/engine/multiplayer.js`: Packed held `drink` (`0..4`: none, coconut, mango, espresso, coldbrew) and `sipping` (`0|1`) into the unused upper 4 bits of existing packet `byte 2` (`gate` stays `0..6` in lower 4 bits) — **zero extra packet bytes** and **zero extra relay messages**.
   - `src/game/openWater.js`: Added cached `rig.drinkAnchor` (`loungeKit.createDrinkMesh`) and reused `_drinkSipPose()` so remote friends visibly hold and sip their exact drink while standing, walking, or reclining on a beach lounger (disposed cleanly on leave).
