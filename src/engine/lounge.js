@@ -227,15 +227,18 @@ export function createLoungeKit({ T, M, PM, lin, pierWoodM, woodIntM, timberDark
     return { g, fl, core, lx: x, ly: y + 2.16, lz: z, ph };
   }
 
-  function addLoungeRestSet(par, x, y, z, yawFacingSea, themeIdx = 0) {
+  function addLoungeRestSet(par, x, y, z, yawFacingSea, themeIdx = 0, opts = {}) {
     const grp = new T.Group();
     grp.position.set(x, y, z);
     grp.rotation.y = yawFacingSea;
     const stripeMat = themeIdx % 2 === 0 ? towelCoralM : towelTealM;
+    const dy1 = opts.dy1 || 0;
+    const dy2 = opts.dy2 || 0;
+    const torchSides = opts.torchSides || 'both';
 
-    // Pair of teak chaise loungers angled toward the ocean (+Z in local grp space)
-    addLounger(grp, -0.92, 0, 0, 0.06, stripeMat);
-    addLounger(grp, 0.92, 0, 0, -0.10, themeIdx % 2 === 0 ? towelTealM : towelCoralM);
+    // Pair of teak chaise loungers angled toward the ocean (+Z in local grp space), individually grounded to sand slope!
+    addLounger(grp, -0.92, dy1, 0, 0.06, stripeMat);
+    addLounger(grp, 0.92, dy2, 0, -0.10, themeIdx % 2 === 0 ? towelTealM : towelCoralM);
 
     // Low slatted teak side table between the loungers
     const tb = new T.Group();
@@ -289,23 +292,24 @@ export function createLoungeKit({ T, M, PM, lin, pierWoodM, woodIntM, timberDark
     pm(new T.SphereGeometry(0.05, 8, 6), brassM, 0, topY + 0.045, 0, pGrp);
     grp.add(pGrp);
 
-    // Twin flickering bamboo & copper tiki torch lanterns flanking the beach loungers!
-    const tL = addTikiTorch(grp, -2.02, 0, -0.32, themeIdx * 2.1 + 0.4);
-    const tR = addTikiTorch(grp, 2.02, 0, -0.32, themeIdx * 2.1 + 2.8);
-
-    par.add(grp);
-
-    // Compute world-local positions of both tiki flames for sunset/night lighting & gentle embers
+    // Optional flanking bamboo & copper tiki torch lanterns (resort rows only place torches on outer ends!)
     const toLocal = (lx, lz) => [
       x + sin(yawFacingSea) * lz + cos(yawFacingSea) * lx,
       z + cos(yawFacingSea) * lz - sin(yawFacingSea) * lx,
     ];
-    const [tlx, tlz] = toLocal(-2.02, -0.32);
-    const [trx, trz] = toLocal(2.02, -0.32);
-    const torches = [
-      { fl: tL.fl, core: tL.core, lx: tlx, ly: y + 2.16, lz: tlz, ph: tL.ph },
-      { fl: tR.fl, core: tR.core, lx: trx, ly: y + 2.16, lz: trz, ph: tR.ph },
-    ];
+    const torches = [];
+    if (torchSides === 'both' || torchSides === 'left') {
+      const tL = addTikiTorch(grp, -2.02, dy1, -0.32, themeIdx * 2.1 + 0.4);
+      const [tlx, tlz] = toLocal(-2.02, -0.32);
+      torches.push({ fl: tL.fl, core: tL.core, lx: tlx, ly: y + dy1 + 2.16, lz: tlz, ph: tL.ph });
+    }
+    if (torchSides === 'both' || torchSides === 'right') {
+      const tR = addTikiTorch(grp, 2.02, dy2, -0.32, themeIdx * 2.1 + 2.8);
+      const [trx, trz] = toLocal(2.02, -0.32);
+      torches.push({ fl: tR.fl, core: tR.core, lx: trx, ly: y + dy2 + 2.16, lz: trz, ph: tR.ph });
+    }
+
+    par.add(grp);
 
     // Return exact world-local seat anchors for BOTH side-by-side beach loungers (Captain & Partner)!
     const seatLocalX = -0.92, seatLocalZ = 0.0;

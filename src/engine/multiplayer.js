@@ -58,6 +58,7 @@ export const FLAG_SWIM = 8;
 export const FLAG_AIR = 16;
 export const FLAG_RACE_DONE = 32;
 export const FLAG_IN_WATER = 64;
+export const FLAG_REST = 128;
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (a, b, t) => a + (b - a) * t;
