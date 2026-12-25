@@ -4,8 +4,22 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
+## 2026-12-25 — Carve real shadowed 3D boat trough directly into `sandMesh` & soften beach ripples (PR #9)
+- **Branch:** `fix/real-3d-sand-boat-trough` (auto-merged to `main`)
+- **What changed:**
+  - `src/game/openWater.js`:
+    - Removed the unshadowed flat orange `tireTracks` `style = 3` decal slab from `stepSand` completely so the boat trough receives **real boat shadows, real ACES lighting, real quartz micro-grain, and zero hard rectangular edges**.
+    - Fixed the clipping root cause in `press()`: clamped downward depression at **`-0.102 m`** (since `sandMesh` floats at `defB + 0.12 + defD`, previous `-0.16 m` troughs literally sank **underneath** the opaque base island mesh!), with smoothly heaped 3D displaced sand berms rising up to **`+0.145 m`** on both sides.
+    - Added a per-vertex **`flatSand` (`defF`)** attribute on `sandMesh` (scrolled cleanly across `sandCentre` shifts, uploaded only for dirty rows `[a..b]`, eroded gently in wet swash) and wired it into `sandShade(sh, P, flatExpr)` so dragged hull tracks and footprints physically flatten away wind-ripples (`pomShadow`, `pomH`, `reliefAmp`) while keeping natural quartz sand speckles and damp-compacted darkening inside the trough.
+    - Raised `sandMesh` upper beach fade from `1.6 m` to `2.6 m` so high dry beach tracks remain visible.
+    - Softened the overly aggressive dark-brown zebra wind-ripple contrast across the entire beach (`occ` `2.8→1.45` cap `0.58→0.32`, `pomH` mix `.82..1.09→.90..1.06`, `reliefAmp` `*3.1→*1.75`).
+    - Made `clods` smaller and flatter (`0.07`, scale `0.95, 0.26, 0.90`, `sandSurfaceY + 0.008`, `d * 0.45`).
+  - `src/engine/bicycle.js`: Removed the unused `style = 3` flat orange shader branch and `vWP` varying (kept the `ny = 0` cross-stripe fix for `style = 2` bike skid marks).
+- **Why:** Screenshot showed the PR #7 `ShaderMaterial` decal looked like an unshadowed flat orange rectangle slapped over harsh zebra sand ripples, while the actual 3D `sandMesh` trough was getting clipped below `defB` when deeper than `0.12 m`.
+
 ## 2026-12-25 — Serverless zero-lag WebRTC P2P multiplayer (PR #8)
-- **Branch:** `feat/webrtc-p2p-multiplayer` (auto-merged to `main`)
+- **Commit:** `44e602f` (merged from `feat/webrtc-p2p-multiplayer`)
+- **Branch:** `main`
 - **What changed:**
   - `package.json` / `package-lock.json`: Added `peerjs` (`^1.5.5`, 0 vulnerabilities) for serverless signaling handshake on GitHub Pages — dynamically imported ONLY when multiplayer is opened (0 bytes / 0 CPU cost in single-player).
   - `src/engine/multiplayer.js` *(new)*: Built a full P2P mesh WebRTC engine (up to 4 players: Host + 3 guests) using dual channels per peer on one shared `RTCPeerConnection`:
