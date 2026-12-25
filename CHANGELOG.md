@@ -4,8 +4,20 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
+## 2026-12-25 — Remote friend tire tracks, footprints, boat furrows & seated bike IK (PR #21)
+- **Branch:** `fix/remote-tracks-and-bike-rider` (auto-merged to `main`)
+- **What changed:**
+  - `src/game/openWater.js`:
+    - Added optional `rootObj = walker` parameter to `_ikLeg()` and populated `toeL`/`toeR`/`soleH` on remote `boneWrap` so 2-bone Leg IK runs identically on remote Captain GLBs.
+    - **Remote bicycle tire tracks:** Added `stampRemoteBikeWheel()` emitting curved rear & front treads (`tireTracks.stamp`), 3D sand furrows (`press`), rear-wheel kicked sand grains (`sandGrain`), and shallow-water ripples using the remote peer's actual bike tire width/knobby style.
+    - **Remote walking/running footprints:** Stride-tracked alternating left/right prints (`stampFootprint`), 3D sand dimples (`press`), running heel flicks, and water ripples for remote friends on foot.
+    - **Remote boat sand furrows:** Beached/moving remote boats now carve speed-scaled keel gouges (`press`), append to `boatScars` (visible at `43 m`, eroded strictly by live `swashAt`), and spill berm sand grains.
+    - **Fixed remote cyclist pose:** Seated remote friends squarely on the saddle (`BIKE_GEO.SADDLE_Y + 0.038`), aligned bike slope pitch to terrain, locked both feet onto spinning pedals via `_ikLeg`, and locked both hands onto handlebar grips via `_reach`.
+- **Why:** Screenshot showed the friend (`Sailor`) riding beside the player with no sand tracks behind his tires and standing straight through the bike frame instead of sitting & pedaling.
+
 ## 2026-12-25 — 12 beach loungers per island, exclusive seat occupancy & synced remote lounging (PR #20)
-- **Branch:** `feat/beach-lounger-seats-occupancy` (auto-merged to `main`)
+- **Commit:** `9df76d6` (merged from `feat/beach-lounger-seats-occupancy`)
+- **Branch:** `main`
 - **What changed:**
   - `src/engine/lounge.js`: Added `opts.dy1`/`opts.dy2` per-chair sloped-sand grounding and `opts.torchSides` (`'both'|'left'|'right'|'none'`) so multi-pair resort lounge rows place tiki torches cleanly at the outer ends with zero extra dynamic lights.
   - `src/engine/multiplayer.js`: Exported `FLAG_REST = 128` using bit 7 of the existing `uint8` `flags` field (**zero extra packet bytes**).
