@@ -2350,14 +2350,18 @@ function setRadio(i,quiet){
 let wOpen=false;
 const WAVE_PRES=[{l:'Calm',v:.25,d:'Gentle glassy ripples'},{l:'Mild',v:.60,d:'Easy coastal chop'},{l:'Normal',v:1.00,d:'Balanced ocean swells'},{l:'Rough',v:1.55,d:'Big choppy rollers'},{l:'Storm',v:2.20,d:'Heavy storm swells'}];
 function waveLabel(v){return v<.08?'Glassy':v<.42?'Calm':v<.80?'Mild':v<1.25?'Normal':v<1.85?'Rough':'Storm';}
+let _raceSeaOverride=false;
 function setWaveStr(v,quiet){
+ if(typeof MP!=='undefined'&&MP.on&&!_raceSeaOverride){syncWaveUI();if(!quiet)toast('Waves locked during race!');return;}
  waveStr=clamp(round(v*20)/20,0,2.4);U.waveStr.value=waveStr;
  syncWaveUI();
  if(!quiet){save();if(typeof syncMpWorld==='function')syncMpWorld();toast(`Waves: ${waveLabel(waveStr)} (${round(waveStr*100)}%)`);}}
 function cycleWavePreset(){
+ if(typeof MP!=='undefined'&&MP.on){toast('Waves locked during race!');return;}
  const idx=WAVE_PRES.findIndex(p=>waveStr<p.v-.06);
  setWaveStr(WAVE_PRES[idx>=0?idx:0].v);}
 function toggleWaveUI(force){
+ if(typeof MP!=='undefined'&&MP.on&&force!==false){toast('Waves locked during race!');return;}
  wOpen=force!==undefined?force:!wOpen;if($('wdpop'))$('wdpop').hidden=true;
  if(wOpen&&rOpen){rOpen=false;if($('rpop'))$('rpop').hidden=true;syncRadio();}
  if($('wpop'))$('wpop').hidden=!wOpen;
@@ -5549,12 +5553,27 @@ if(mob||'ontouchstart'in window){
 /* multiplayer race over the artifact room: all state travels as presence */
 /* === ZERO-LAG WEBRTC P2P MULTIPLAYER (FREE-ROAM BOAT/FOOT/BIKE + 2–4P RACES) === */
 const RACE_LEVELS=[
- {name:'Easy',tag:'L1 EASY',gates:4,dMin:150,dMax:210,turn:.45,prize:250,fin:100},
- {name:'Medium',tag:'L2 MED',gates:6,dMin:175,dMax:255,turn:.75,prize:500,fin:180},
- {name:'Hard',tag:'L3 HARD',gates:8,dMin:210,dMax:300,turn:1.10,prize:900,fin:300},
- {name:'Pro',tag:'L4 PRO',gates:10,dMin:240,dMax:340,turn:1.45,prize:1500,fin:450},
+ {name:'Calm Harbor',tag:'L1 EASY',gates:4,dMin:150,dMax:210,turn:.45,wave:.55,wind:.25,prize:250,fin:100},
+ {name:'Rolling Channel',tag:'L2 MED',gates:6,dMin:175,dMax:255,turn:.75,wave:1.05,wind:.52,prize:500,fin:180},
+ {name:'Choppy Offshore',tag:'L3 HARD',gates:8,dMin:210,dMax:300,turn:1.10,wave:1.60,wind:.82,prize:900,fin:300},
+ {name:'Tempest Gauntlet',tag:'L4 PRO',gates:10,dMin:240,dMax:340,turn:1.45,wave:2.15,wind:1.00,prize:1500,fin:450},
 ];
-const MP={on:false,hold:false,host:false,code:'',gates:[],g:0,go:0,t0:0,f:0,beep:0,level:1,seq:0,totalGates:6,winnerName:'',winnerAnnounced:false,paid:false,results:new Map(),resOpen:false,resKey:'',ended:false};
+const MP={on:false,hold:false,host:false,code:'',gates:[],g:0,go:0,t0:0,f:0,beep:0,level:1,seq:0,totalGates:6,winnerName:'',winnerAnnounced:false,firstFinishAt:0,paid:false,results:new Map(),resOpen:false,resKey:'',ended:false,seaSaved:false,prevWave:1,prevWind:.35};
+function syncSeaLockUI(){
+ const locked=MP.on;
+ if(locked){
+  if(wOpen){wOpen=false;if($('wpop'))$('wpop').hidden=true;}
+  if($('wdpop'))$('wdpop').hidden=true;
+ }
+ for(const id of['bt_w','bt_n','wp_sl','wp_dn','wp_up','p_wave','wd_sl','wd_dn','wd_up']){
+  const el=$(id);if(el)el.disabled=locked;
+ }}
+function restorePreRaceSea(){
+ if(!MP.seaSaved)return;
+ const pw=MP.prevWave,pn=MP.prevWind;
+ MP.seaSaved=false;_raceSeaOverride=true;_mpWorldSuppress=true;
+ try{setWaveStr(pw,true);if(typeof setWind==='function')setWind(pn,true);}
+ finally{_raceSeaOverride=false;_mpWorldSuppress=false;}}
 let mpSelLevel=1;
 const _mpTx={flags:0,gate:0,drink:0,sipping:0,bx:0,bz:0,bh:0,bvx:0,bvz:0,bAlt:0,bp:0,px:0,py:0,pz:0,pyaw:0,pspd:0,raceFinish:0};
 const _DRINK_IDX={coconut:1,mango:2,espresso:3,coldbrew:4};
@@ -5740,8 +5759,8 @@ const mpNet=createMultiplayerManager({
  onWorldSync:w=>{
   _mpWorldSuppress=true;
   try{
-   if(Number.isFinite(w.waveStr))setWaveStr(w.waveStr,true);
-   if(Number.isFinite(w.windStr)&&typeof setWind==='function')setWind(w.windStr,true);
+   if(!MP.on&&Number.isFinite(w.waveStr))setWaveStr(w.waveStr,true);
+   if(!MP.on&&Number.isFinite(w.windStr)&&typeof setWind==='function')setWind(w.windStr,true);
    if(Number.isInteger(w.todMode)&&w.todMode>=0&&w.todMode<=3){
     if(w.todMode===3&&Number.isFinite(w.autoT)){todMode=3;autoT=w.autoT;applySky(autoT,true);syncBar();}
     else setTime(w.todMode);
@@ -5754,7 +5773,8 @@ const mpNet=createMultiplayerManager({
   if(name&&reason&&mpNet.isActive())toast(reason==='timeout'?`${name} disconnected.`:`${name} left the room.`);},
  onHostLeft:(name,reason)=>{
   if($('race_res'))$('race_res').hidden=true;
-  Object.assign(MP,{on:false,hold:false,host:false,code:'',go:0,f:0,g:0,winnerName:'',winnerAnnounced:false,paid:false,resOpen:false,ended:false});
+  Object.assign(MP,{on:false,hold:false,host:false,code:'',go:0,f:0,g:0,winnerName:'',winnerAnnounced:false,firstFinishAt:0,paid:false,resOpen:false,resKey:'',ended:false});
+  restorePreRaceSea();syncSeaLockUI();
   MP.results.clear();syncMpRaceButtons();
   bea.scale.setScalar(1);newBeacon();showMp();
   toast(reason==='timeout'?`Lost host (${name}) — returned to solo.`:'Host closed the room — returned to solo.');},
@@ -5795,9 +5815,10 @@ function renderRaceResults(){
  MP.resKey=key;
  const win=rows.find(r=>r.time>0);
  const allDone=rows.every(r=>r.time>0);
- if($('rr_eye'))$('rr_eye').textContent=(MP.ended||allDone)?`${lv.tag} · FINAL STANDINGS`:`${lv.tag} · LIVE FINISH`;
- if($('rr_title'))$('rr_title').textContent=win?(win.self?'You Win!':`${String(win.name).slice(0,14)} Wins!`):'Race Ended';
- if($('rr_sub'))$('rr_sub').textContent=win?`${lv.name} · ${lv.gates} gates · Winner ${win.time.toFixed(1)}s`:`${lv.name} · ${lv.gates} gates · Back to free-roam`;
+ const waitingPhoto=win&&!allDone&&!MP.winnerAnnounced&&!MP.ended;
+ if($('rr_eye'))$('rr_eye').textContent=(MP.ended||allDone)?`${lv.tag} · FINAL STANDINGS`:waitingPhoto?`${lv.tag} · PHOTO FINISH…`:`${lv.tag} · LIVE FINISH`;
+ if($('rr_title'))$('rr_title').textContent=waitingPhoto?'Checking Winner…':win?(win.self?'You Win!':`${String(win.name).slice(0,14)} Wins!`):'Race Ended';
+ if($('rr_sub'))$('rr_sub').textContent=`${lv.name} · ${lv.gates} gates · Waves ${round(lv.wave*100)}% · Wind ${round(lv.wind*100)}%${win&&!waitingPhoto?` · ${win.time.toFixed(1)}s`:''}`;
  if($('rr_rows'))$('rr_rows').innerHTML=rows.map((r,i)=>{
   const c=PEER_COLORS[clamp(r.colorIdx|0,0,PEER_COLORS.length-1)];
   const rk=r.time>0?(i===0?'1ST':i===1?'2ND':i===2?'3RD':`${i+1}TH`):'—';
@@ -5818,27 +5839,27 @@ function checkRaceStatus(){
  if(MP.f>0&&!MP.results.has('me'))MP.results.set('me',{time:MP.f,name:'YOU'});
  const rows=collectRaceStandings();
  const win=rows.find(r=>r.time>0);
- if(win&&!MP.winnerAnnounced){
+ const allDone=rows.length>0&&rows.every(r=>r.time>0);
+ if(win&&!MP.firstFinishAt)MP.firstFinishAt=performance.now();
+ /* Photo-finish window (1.2 s) ensures lowest synced race TIME always wins, never whoever crossed/sent packet first! */
+ const settleNow=win&&(allDone||(performance.now()-MP.firstFinishAt>=1200));
+ if(settleNow&&!MP.winnerAnnounced){
   MP.winnerAnnounced=true;MP.winnerName=win.self?'YOU':win.name;
   chime(win.self?6:4);
   if(AC&&!muted){tone(523,.0,.18,.12);tone(659,.14,.18,.12);tone(784,.28,.34,.14);}
+  const lv=RACE_LEVELS[clamp(MP.level|0,0,RACE_LEVELS.length-1)];
   if(win.self&&!MP.paid){
-   MP.paid=true;const lv=RACE_LEVELS[clamp(MP.level|0,0,RACE_LEVELS.length-1)];
-   cash+=lv.prize;save();toast(`🏆 YOU WIN ${lv.name}! ${win.time.toFixed(1)}s (+${fmtCash(lv.prize)})`);
+   MP.paid=true;cash+=lv.prize;save();toast(`🏆 YOU WIN ${lv.tag}! ${win.time.toFixed(1)}s (+${fmtCash(lv.prize)})`);
   }else{
    toast(`🏆 ${win.name.toUpperCase()} WINS! (${win.time.toFixed(1)}s)`);
   }
-  if(MP.f>0)renderRaceResults();
+  if(MP.f>0&&!MP.paid){MP.paid=true;cash+=lv.fin;save();}
+  MP.resKey='';renderRaceResults();
  }else if(MP.resOpen){
   renderRaceResults();
  }
- if(MP.f>0&&!MP.paid){
-  MP.paid=true;const lv=RACE_LEVELS[clamp(MP.level|0,0,RACE_LEVELS.length-1)];
-  cash+=lv.fin;save();
- }
- const allDone=rows.length>0&&rows.every(r=>r.time>0);
  if(allDone&&!MP.ended){
-  MP.ended=true;renderRaceResults();
+  MP.ended=true;MP.resKey='';renderRaceResults();
  }}
 function race(go,level=mpSelLevel,seq=0){
  if(onFoot)exitFoot(true);
@@ -5846,18 +5867,27 @@ function race(go,level=mpSelLevel,seq=0){
  const lv=RACE_LEVELS[lvIdx];
  mpSelLevel=lvIdx;
  MP.code=mpNet.getCode()||MP.code;
+ if(!MP.seaSaved){MP.prevWave=waveStr;MP.prevWind=windStr;MP.seaSaved=true;}
  MP.results.clear();
- Object.assign(MP,{go,level:lvIdx,seq:seq|0,totalGates:lv.gates,gates:course(MP.code,lvIdx,seq|0),g:0,f:0,on:true,hold:true,t0:performance.now()+3500,beep:0,winnerName:'',winnerAnnounced:false,paid:false,resOpen:false,resKey:'',ended:false});
- const x=lane();Object.assign(S,{x,z:0,h:0,vx:0,vz:0,vy:0,p:0,pv:0,r:0,rv:0,air:0});S.y=S.pw=wave(x,0);camH=0;trail.length=0;mark();
+ /* RTT-compensated shared start time: Host & Guests hit GO! simultaneously (zero start-order advantage!) */
+ const hostNow=mpNet.isHost()?Date.now():(Date.now()+mpNet.getHostClockOffset());
+ const leftMs=go>1e12?clamp(go-hostNow,1400,6000):4200;
+ Object.assign(MP,{go,level:lvIdx,seq:seq|0,totalGates:lv.gates,gates:course(MP.code,lvIdx,seq|0),g:0,f:0,on:true,hold:true,t0:performance.now()+leftMs,beep:0,winnerName:'',winnerAnnounced:false,firstFinishAt:0,paid:false,resOpen:false,resKey:'',ended:false});
+ _raceSeaOverride=true;_mpWorldSuppress=true;
+ try{setWaveStr(lv.wave,true);if(typeof setWind==='function')setWind(lv.wind,true);}
+ finally{_raceSeaOverride=false;_mpWorldSuppress=false;}
+ syncSeaLockUI();
+ const x=lane();boost=100;Object.assign(S,{x,z:0,h:0,vx:0,vz:0,vy:0,p:0,pv:0,r:0,rv:0,air:0});S.y=S.pw=wave(x,0);camH=0;trail.length=0;mark();
  if($('mpp'))$('mpp').hidden=true;
  if($('race_res'))$('race_res').hidden=true;
  syncMpRaceButtons();
- toast(`${lv.tag} · ${lv.name} (${lv.gates} gates) · Prize ${fmtCash(lv.prize)}`);}
+ toast(`${lv.tag} · Waves ${round(lv.wave*100)}% · Wind ${round(lv.wind*100)}% (locked) · ${lv.gates} gates`);}
 function endRace(quiet=false,msgText=''){
- if(!MP.on&&!MP.resOpen){if($('race_res'))$('race_res').hidden=true;return;}
+ if(!MP.on&&!MP.resOpen){if($('race_res'))$('race_res').hidden=true;restorePreRaceSea();syncSeaLockUI();return;}
  MP.ended=true;
- Object.assign(MP,{on:false,hold:false,g:0,f:0,go:0,resOpen:false});
+ Object.assign(MP,{on:false,hold:false,g:0,f:0,go:0,firstFinishAt:0,resOpen:false,resKey:''});
  MP.results.clear();
+ restorePreRaceSea();syncSeaLockUI();
  if($('race_res'))$('race_res').hidden=true;
  $('msg').style.opacity=0;
  bea.scale.setScalar(1);newBeacon();syncMpRaceButtons();
@@ -5902,9 +5932,9 @@ function stampRemoteBikeWheel(o,wx,wz,prevX,prevZ,isRear,sp,fx,fz,def){
 const _rmtFwd=V3(0,0,1),_rmtLeft=V3(1,0,0),_rmtUp=V3(0,1,0),_rmtTmp=V3(0,0,0),_rmtKneeR=V3(0,0,0),_rmtKneeL=V3(0,0,0),_rmtPalm=V3(0,-1,0),_rmtElbL=V3(0,0,0),_rmtElbR=V3(0,0,0);
 function netTick(dt){
  if(!mpNet.isActive())return;
- if(MP.hold){const left=(MP.t0-performance.now())/1000;S.x=lane();S.z=0;S.vx=S.vz=0;S.h=0;
+ if(MP.hold){const left=(MP.t0-performance.now())/1000;S.x=lane();S.z=0;S.vx=S.vz=0;S.h=0;boostOn=false;boost=100;
   if(left<=0){MP.hold=false;toast('GO!');if(AC)tone(880,0,.4,.3);}
-  else{const n=Math.ceil(min(3,left));$('msg').textContent=n;$('msg').style.opacity=1;if(n!==MP.beep){MP.beep=n;if(AC)tone(440,0,.15,.3);}}}
+  else{const n=Math.ceil(left);$('msg').textContent=n>3?'READY':n;$('msg').style.opacity=1;if(n!==MP.beep){MP.beep=n;if(AC&&n<=3)tone(440,0,.15,.3);}}}
  /* Pack local state into pre-allocated TX struct (zero GC allocations!) */
  const wdCur=onFoot&&footIsle?max(0,wave(footPos.x,footPos.z)-footGround(footIsle,footPos.x,footPos.z)):0;
  _mpTx.flags=(onFoot?FLAG_ON_FOOT:0)|(bike.riding?FLAG_BIKE:0)|(K.sh?FLAG_SPRINT:0)|(wdCur>.88?FLAG_SWIM:0)|((footAir||bike.air)?FLAG_AIR:0)|(MP.f>0?FLAG_RACE_DONE:0)|(wdCur>.08?FLAG_IN_WATER:0)|((rest.state==='lounging'||rest.state==='enter')?FLAG_REST:0);
@@ -6254,7 +6284,7 @@ $('mpx').onclick=()=>{mpNet.leave();endRace(true);Object.assign(MP,{host:false,c
 function hostLaunchRace(lv=mpSelLevel){
  if(!mpNet.isHost()||mpNet.getSummary().length<2)return;
  mpSelLevel=clamp(lv|0,0,RACE_LEVELS.length-1);
- const seq=(MP.seq+1)|0,go=Date.now();
+ const seq=(MP.seq+1)|0,go=Date.now()+4500;
  mpNet.startRace(go,mpSelLevel,seq);race(go,mpSelLevel,seq);}
 function userEndRace(){
  if(mpNet.isHost()){mpNet.endRace('host');endRace(true,'Race ended — free-roam');}
@@ -7201,16 +7231,18 @@ const WIND=[['Calm',0],['Breeze',35],['Windy',65],['Gale',100]],WX=.8,WZ=.6;
 const wdp=document.createElement('div');wdp.id='wdpop';wdp.hidden=true;
 wdp.innerHTML='<div class="rh"><div class="rfq" id="wd_pct"></div><div class="rinfo"><div class="rnm" id="wd_nm"></div><div class="rsub">Wind strength</div></div></div><div class="rnav" id="wd_btns"></div><div class="rrow"><button id="wd_dn">−</button><span class="rlbl">Wind</span><input id="wd_sl" type="range" min="0" max="100" step="5"><button id="wd_up">+</button></div>';
 $('wpop').after(wdp);
-function setWind(v,quiet){windStr=clamp(round(v*20)/20,0,1);U.windStr.value=windStr;
+function setWind(v,quiet){
+ if(typeof MP!=='undefined'&&MP.on&&!_raceSeaOverride){if(!quiet)toast('Wind locked during race!');return;}
+ windStr=clamp(round(v*20)/20,0,1);U.windStr.value=windStr;
  if(!quiet&&typeof syncMpWorld==='function')syncMpWorld();
  const pct=round(windStr*100),near=WIND.reduce((a,b)=>abs(b[1]-pct)<abs(a[1]-pct)?b:a);
  $('wd_pct').textContent=pct+'%';$('wd_nm').textContent=near[0];$('wd_sl').value=pct;
  $('wd_btns').innerHTML='';for(const[n,p]of WIND){const b=document.createElement('button');b.textContent=n;b.classList.toggle('act',near[1]===p);b.onclick=()=>{start();setWind(p/100);};$('wd_btns').appendChild(b);}
  if(!quiet){save();toast(`Wind: ${near[0]} (${pct}%)`);}}
-$('bt_n').onclick=e=>{e.currentTarget.blur();start();const open=wdp.hidden;toggleWaveUI(false);toggleRadioUI(false);wdp.hidden=!open;};
+$('bt_n').onclick=e=>{e.currentTarget.blur();start();if(typeof MP!=='undefined'&&MP.on){toast('Wind locked during race!');return;}const open=wdp.hidden;toggleWaveUI(false);toggleRadioUI(false);wdp.hidden=!open;};
 $('wd_sl').oninput=e=>setWind(+e.target.value/100,true);$('wd_sl').onchange=()=>setWind(windStr);
 $('wd_dn').onclick=()=>setWind(windStr-.1);$('wd_up').onclick=()=>setWind(windStr+.1);
-addEventListener('keydown',e=>{if(e.code==='KeyN'&&!e.repeat){const p=WIND.find(x=>x[1]/100>windStr+.01)||WIND[0];setWind(p[1]/100);}});
+addEventListener('keydown',e=>{if(e.code==='KeyN'&&!e.repeat){if(typeof MP!=='undefined'&&MP.on){toast('Wind locked during race!');return;}const p=WIND.find(x=>x[1]/100>windStr+.01)||WIND[0];setWind(p[1]/100);}});
 const sway=(mat,key,body)=>{mat.onBeforeCompile=sh=>{sh.uniforms.uT=U.t;sh.uniforms.uW=U.windStr;sh.vertexShader='uniform float uT,uW;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n'+body);};mat.customProgramCacheKey=()=>key;mat.needsUpdate=true;};
 const PALM=`#ifdef USE_INSTANCING
  vec3 wl=normalize(vec3(.8,0.,.6)*mat3(instanceMatrix));float ph=uT*2.2-(instanceMatrix[3].x*.8+instanceMatrix[3].z*.6)*.25;

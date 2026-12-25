@@ -4,8 +4,20 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
+## 2026-12-25 — Fair clock-synced race start, photo-finish winner & locked level waves/wind (PR #25)
+- **Branch:** `feat/mp-fair-race-waves-wind` (auto-merged to `main`)
+- **What changed:**
+  - `src/engine/multiplayer.js`: Added RTT-compensated host wall-clock offset (`st: Date.now()` in `pong`, immediate `ping` on peer join, exposed `getHostClockOffset()`), reset cleanly on `leave()`.
+  - `src/game/openWater.js` & `src/styles/hud.css`:
+    - **Fair simultaneous `GO!`:** Host broadcasts `go = Date.now() + 4500`; guests compute `leftMs = go - (Date.now() + hostClockOffMs)` so every player launches simultaneously (`READY → 3 → 2 → 1 → GO!`, boost locked during countdown) with zero first-starter advantage.
+    - **True fastest-time winner (`1.2 s` photo-finish window):** Delays winner fanfare & payout up to `1.2 s` (or until all finish) so the lowest synced elapsed time always wins rather than whoever sent the first packet.
+    - **Level-driven waves & wind:** `L1 Easy` (`55%` waves, `25%` wind) → `L2 Med` (`105%`, `52%`) → `L3 Hard` (`160%`, `82%`) → `L4 Pro` (`215%`, `100%`). Automatically saves pre-race sea/wind and restores them when exiting to free-roam.
+    - **Locked mid-race:** Disables `#bt_w`, `#bt_n`, sliders, `V`/`N` hotkeys, and ignores incoming `world` wave/wind overrides while `MP.on` is active.
+- **Why:** Fixes start-latency advantage (first to start shouldn't automatically win), makes each race level genuinely harder via rougher sea/wind physics, and prevents changing wave/wind strength after a race starts.
+
 ## 2026-12-25 — Multiplayer race levels (L1–L4), End Race control & winner podium (PR #24)
-- **Branch:** `feat/mp-race-levels-end-winner` (auto-merged to `main`)
+- **Commit:** `ce2a362` (merged from `feat/mp-race-levels-end-winner`)
+- **Branch:** `main`
 - **What changed:**
   - `src/engine/multiplayer.js`: Extended `startRace(goTs, level, seq)` / `raceGo` to sync race level and course sequence across players; added `endRace(reason)` / `raceEnd` broadcast + `onRaceEnd` callback so Host ending a race returns all players to free-roam together.
   - `index.html` & `src/styles/hud.css`: Added host level selector pills (`L1 Easy`, `L2 Med`, `L3 Hard`, `L4 Pro`), `End race` / `Leave race` buttons (in `#mpl` and a compact `#race_end` pill during races), and a `#race_res` podium/winner card with `Race again`, `Next level`, and `Free-roam` controls.
