@@ -79,6 +79,7 @@ function makePeerEntry(id) {
     clockOffset: 0,
     hasClock: false,
     lastRxAt: 0,
+    lastSeen: performance.now() * 0.001,
     lastDelta: 0,
     jitter: 0.015,
     // Pre-allocated interpolated output struct reused every frame
@@ -93,6 +94,8 @@ export function createMultiplayerManager({
   onWorldSync,
   onRaceStart,
   onPeerRemove,
+  onHostLeft,
+  onBump,
 }) {
   let PeerCtor = null;
   let peer = null;
@@ -103,9 +106,11 @@ export function createMultiplayerManager({
   let myColorIdx = 0;
   let sendAcc = 0;
   let pingAcc = 0;
+  let watchdogAcc = 0;
   let connecting = false;
   let active = false;
   let lastWorld = null;
+  let unloadBound = false;
 
   // Map<peerId, PeerEntry>
   const peers = new Map();
@@ -185,6 +190,7 @@ export function createMultiplayerManager({
       entry.lastDelta = delta;
     }
     entry.lastRxAt = nowS;
+    entry.lastSeen = nowS;
 
     const slot = entry.snaps[entry.head];
     entry.head = (entry.head + 1) % SNAP_CAP;
@@ -235,16 +241,49 @@ export function createMultiplayerManager({
     }
   }
 
-  function removePeer(id) {
+  function handleHostClosed(hostName, reason = 'left') {
+    if (!active && peers.size === 0 && !peer) return;
+    const msg = reason === 'timeout'
+      ? `Lost connection to host (${hostName || 'Host'}).`
+      : `Host closed the room — returned to solo.`;
+    leave(true, true);
+    status(msg);
+    if (onHostLeft) onHostLeft(hostName || 'Host', reason);
+  }
+
+  function removePeer(id, reason = '') {
     const entry = peers.get(id);
     if (!entry) return;
+    const wasHost = entry.isHost;
+    const oldName = entry.name || (wasHost ? 'Host' : 'Sailor');
     peers.delete(id);
     if (isHost && entry.colorIdx > 0) usedColors.delete(entry.colorIdx);
     try { if (entry.fastDC) entry.fastDC.close(); } catch (_) {}
     try { if (entry.conn) entry.conn.close(); } catch (_) {}
-    if (onPeerRemove) onPeerRemove(id);
+    if (onPeerRemove) onPeerRemove(id, oldName, reason);
+    // If the host vanished while we are a guest, kick us cleanly out of the room!
+    if (!isHost && wasHost && active) {
+      handleHostClosed(oldName, reason === 'timeout' ? 'timeout' : 'left');
+      return;
+    }
     if (isHost) broadcastPeerList();
     notifyPeers();
+  }
+
+  function onUnload() {
+    if (active) broadcastCtrl({ type: 'bye', name: myName, host: isHost });
+  }
+  function bindUnload(on) {
+    if (typeof window === 'undefined') return;
+    if (on && !unloadBound) {
+      window.addEventListener('pagehide', onUnload);
+      window.addEventListener('beforeunload', onUnload);
+      unloadBound = true;
+    } else if (!on && unloadBound) {
+      window.removeEventListener('pagehide', onUnload);
+      window.removeEventListener('beforeunload', onUnload);
+      unloadBound = false;
+    }
   }
 
   function bindConnection(conn, expectedHost = false) {
@@ -267,6 +306,7 @@ export function createMultiplayerManager({
 
     // Attach fast UDP channel strictly AFTER ow-ctrl finishes initial SDP handshake & opens
     conn.on('open', () => {
+      entry.lastSeen = performance.now() * 0.001;
       if (conn.peerConnection) attachFastChannel(entry, conn);
       sendCtrl(entry, { type: 'hello', name: myName, colorIdx: myColorIdx });
       if (isHost) {
@@ -280,6 +320,7 @@ export function createMultiplayerManager({
 
     conn.on('data', (msg) => {
       if (!msg || typeof msg !== 'object') return;
+      entry.lastSeen = performance.now() * 0.001;
       if (msg.type === 'hello') {
         entry.name = String(msg.name || 'Sailor').slice(0, 14);
         if (!isHost && Number.isInteger(msg.colorIdx)) entry.colorIdx = clamp(msg.colorIdx, 0, 3);
@@ -309,6 +350,14 @@ export function createMultiplayerManager({
         if (onWorldSync) onWorldSync(msg);
       } else if (msg.type === 'raceGo' && !isHost) {
         if (onRaceStart) onRaceStart(msg.go, msg.code || code);
+      } else if (msg.type === 'bump') {
+        if (onBump) onBump(msg, id);
+      } else if (msg.type === 'bye') {
+        if (msg.host || (!isHost && entry.isHost)) {
+          handleHostClosed(String(msg.name || entry.name || 'Host').slice(0, 14), 'left');
+        } else {
+          removePeer(id, 'left');
+        }
       } else if (msg.type === 'ping') {
         sendCtrl(entry, { type: 'pong', t: msg.t });
       } else if (msg.type === 'pong') {
@@ -323,8 +372,8 @@ export function createMultiplayerManager({
       }
     });
 
-    conn.on('close', () => removePeer(id));
-    conn.on('error', () => removePeer(id));
+    conn.on('close', () => removePeer(id, 'left'));
+    conn.on('error', () => removePeer(id, 'left'));
   }
 
   async function ensurePeerLib() {
@@ -402,6 +451,7 @@ export function createMultiplayerManager({
         if (isHost) {
           // Host room is live as soon as signaling registers the room code ID
           active = true;
+          bindUnload(true);
           clearTimeout(timeout);
           status('Share code or invite link.');
           notifyPeers();
@@ -430,6 +480,7 @@ export function createMultiplayerManager({
           hostConn.once('open', () => {
             if (settled) return;
             active = true;
+            bindUnload(true);
             clearTimeout(timeout);
             status('');
             notifyPeers();
@@ -462,21 +513,47 @@ export function createMultiplayerManager({
     });
   }
 
-  function leave(silent = false) {
+  function leave(silent = false, skipBye = false) {
+    const oldPeer = peer;
+    const oldEntries = [...peers.values()];
+    const wasHost = isHost;
+    const oldName = myName;
+    if (!skipBye && active && oldEntries.length > 0) {
+      for (const p of oldEntries) sendCtrl(p, { type: 'bye', name: oldName, host: wasHost });
+    }
+    bindUnload(false);
     connecting = false;
     active = false;
-    for (const id of [...peers.keys()]) removePeer(id);
-    if (peer) {
-      try { peer.destroy(); } catch (_) {}
-      peer = null;
+    peer = null;
+    peers.clear();
+    for (const entry of oldEntries) {
+      if (onPeerRemove) onPeerRemove(entry.id, entry.name, '');
     }
     myId = '';
     code = '';
     isHost = false;
     usedColors.clear();
     usedColors.add(0);
+    // Defer socket teardown briefly so 'bye' flushes across WebRTC SCTP before destroying old handles
+    const teardown = () => {
+      for (const entry of oldEntries) {
+        try { if (entry.fastDC) entry.fastDC.close(); } catch (_) {}
+        try { if (entry.conn) entry.conn.close(); } catch (_) {}
+      }
+      if (oldPeer) {
+        try { oldPeer.destroy(); } catch (_) {}
+      }
+    };
+    if (!skipBye && oldEntries.length > 0) setTimeout(teardown, 90);
+    else teardown();
     if (!silent) status('');
     notifyPeers();
+  }
+
+  function sendBump(peerId, ix, iz, yawKick, rollKick, hit) {
+    if (!active) return;
+    const entry = peers.get(peerId);
+    if (entry) sendCtrl(entry, { type: 'bump', ix, iz, yawKick, rollKick, hit });
   }
 
   function sendWorld(worldState) {
@@ -541,11 +618,21 @@ export function createMultiplayerManager({
       }
     }
 
-    // 2) Low-frequency RTT probe on reliable control channel
+    // 2) Low-frequency RTT probe + stale-peer watchdog (catches tab crashes/dropped Wi-Fi cleanly!)
     pingAcc += dt;
     if (pingAcc >= PING_INTERVAL) {
       pingAcc = 0;
       broadcastCtrl({ type: 'ping', t: performance.now() });
+    }
+    watchdogAcc += dt;
+    if (watchdogAcc >= 1.0) {
+      watchdogAcc = 0;
+      for (const [id, p] of [...peers.entries()]) {
+        if (nowS - p.lastSeen > 8.5) {
+          removePeer(id, 'timeout');
+          if (!active) return;
+        }
+      }
     }
 
     // 3) Interpolate / bounded-extrapolate every remote peer from ring buffer (zero GC!)
@@ -608,6 +695,7 @@ export function createMultiplayerManager({
     leave,
     tick,
     sendWorld,
+    sendBump,
     startRace,
     setName,
     getSummary,
