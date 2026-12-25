@@ -185,10 +185,10 @@ export function createWildlifeManager({
     floorBoard.receiveShadow = true;
     g.add(floorBoard);
 
-    // Contrasting painted sheer stripe & gunwale rub rails
+    // Contrasting painted sheer stripe & gunwale rub rails (trimmed flush inside hull bow/stern!)
     for (const s of [-1, 1]) {
-      const rail = new T.Mesh(new T.BoxGeometry(0.095, 0.075, 4.55), am);
-      rail.position.set(s * 0.80, 0.64, -0.18);
+      const rail = new T.Mesh(new T.BoxGeometry(0.085, 0.07, 3.92), am);
+      rail.position.set(s * 0.77, 0.64, -0.32);
       rail.rotation.y = s * -0.05;
       g.add(rail);
     }
@@ -538,6 +538,33 @@ export function createWildlifeManager({
       for (const fs of fishSchools) {
         if (hidden) { fs._pre = fs.mesh.visible; fs.mesh.visible = false; }
         else if (fs._pre !== undefined) fs.mesh.visible = fs._pre;
+      }
+    },
+
+    resolveSkiffCols(pos, rad = 0.46) {
+      const hasY = pos.y !== undefined;
+      for (let i = 0; i < skiffs.length; i++) {
+        const s = skiffs[i];
+        if (!s.g.visible) continue;
+        if (hasY && pos.y >= s.g.position.y + 0.62) continue;
+        const yaw = s.g.rotation.y;
+        const ux = sin(yaw), uz = cos(yaw), rx = uz, rz = -ux;
+        const dx = pos.x - s.wx, dz = pos.z - s.wz;
+        const lx = dx * rx + dz * rz, lz = dx * ux + dz * uz;
+        const hw = 0.86, hd = 2.48;
+        const cx = max(-hw, min(hw, lx)), cz = max(-hd, min(hd, lz));
+        let px = lx - cx, pz = lz - cz, d2 = px * px + pz * pz;
+        if (d2 >= rad * rad) continue;
+        if (d2 > 1e-6) {
+          const d = Math.sqrt(d2), push = rad - d;
+          px = (px / d) * push; pz = (pz / d) * push;
+        } else {
+          const ox = hw + rad - abs(lx), oz = hd + rad - abs(lz);
+          if (ox < oz) { px = (lx >= 0 ? 1 : -1) * ox; pz = 0; }
+          else { px = 0; pz = (lz >= 0 ? 1 : -1) * oz; }
+        }
+        pos.x += px * rx + pz * ux;
+        pos.z += px * rz + pz * uz;
       }
     },
 

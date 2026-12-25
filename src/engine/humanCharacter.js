@@ -124,22 +124,37 @@ export function querySupportSurface(o, x, z, refY, maxStepUp, baseGroundFn, base
     if (sf.topY > ceiling || sf.topY <= bestY - 0.01) continue;
 
     let inside = false;
+    let effTop = sf.topY;
     if (sf.t === 'c') {
       const dx = x - sf.x;
       const dz = z - sf.z;
       const effR = sf.r + 0.14;
-      if (dx * dx + dz * dz <= effR * effR) inside = true;
+      if (dx * dx + dz * dz <= effR * effR) {
+        inside = true;
+        if (sf.dome) {
+          const r2 = (dx * dx + dz * dz) / max(0.01, effR * effR);
+          effTop = sf.baseY + (sf.topY - sf.baseY) * sqrt(max(0, 1 - min(1, r2) * 0.85));
+        }
+      }
     } else if (sf.t === 'obb') {
       const dx = x - sf.x;
       const dz = z - sf.z;
       const rx = sf.uz, rz = -sf.ux;
       const lx = dx * rx + dz * rz;
       const lz = dx * sf.ux + dz * sf.uz;
-      if (abs(lx) <= sf.hw + 0.12 && abs(lz) <= sf.hd + 0.12) inside = true;
+      if (abs(lx) <= sf.hw + 0.12 && abs(lz) <= sf.hd + 0.12) {
+        inside = true;
+        if (sf.dome) {
+          const fx = lx / max(0.05, sf.hw + 0.12);
+          const fz = lz / max(0.05, sf.hd + 0.12);
+          const r2 = fx * fx + fz * fz;
+          effTop = sf.baseY + (sf.topY - sf.baseY) * sqrt(max(0, 1 - min(1, r2) * 0.85));
+        }
+      }
     }
 
-    if (inside && sf.topY > bestY) {
-      bestY = sf.topY;
+    if (inside && effTop > bestY) {
+      bestY = effTop;
       bestSurf = sf.surf || 'stone';
       onObject = true;
     }
@@ -308,28 +323,30 @@ export function stepClimbMotion(m, dt, footPos, walker, procWalker, _wbRot, _ikA
     if (c.stepFlag === 0 && t >= 0.14) { c.stepFlag = 1; if (footstepSound) footstepSound(c.surf, 0.65, false); }
     if (c.stepFlag === 1 && t >= 0.64) { c.stepFlag = 2; if (footstepSound) footstepSound(c.surf, 0.88, false); }
   } else {
-    const hangX = c.ledgeX - fwX * 0.34, hangZ = c.ledgeZ - fwZ * 0.34;
-    const hangY = max(c.startY, c.ledgeY - 1.28);
-    if (t < 0.24) {
-      const u = smoothstep(0, 0.24, t);
+    // Keep climber cleanly outside the vertical pier/wall face while grabbing & pulling up,
+    // clearing deck height BEFORE stepping/vaulting forward so knees never clip into timber beams!
+    const hangX = c.ledgeX - fwX * 0.56, hangZ = c.ledgeZ - fwZ * 0.56;
+    const hangY = max(c.startY, c.ledgeY - 1.32);
+    const clearY = c.ledgeY + 0.04;
+    if (t < 0.28) {
+      const u = smoothstep(0, 0.28, t);
       px = c.startX + (hangX - c.startX) * u;
       pz = c.startZ + (hangZ - c.startZ) * u;
       py = c.startY + (hangY - c.startY) * u;
-    } else if (t < 0.58) {
-      const u = smoothstep(0.24, 0.58, t);
-      px = hangX + (c.ledgeX - fwX * 0.24 - hangX) * u;
-      pz = hangZ + (c.ledgeZ - fwZ * 0.24 - hangZ) * u;
-      py = hangY + (c.ledgeY - 0.32 - hangY) * u;
+    } else if (t < 0.64) {
+      const u = smoothstep(0.28, 0.64, t);
+      px = hangX;
+      pz = hangZ;
+      py = hangY + (clearY - hangY) * u;
     } else {
-      const u = smoothstep(0.58, 0.96, t);
-      const midX = c.ledgeX - fwX * 0.24, midZ = c.ledgeZ - fwZ * 0.24;
-      px = midX + (c.endX - midX) * u;
-      pz = midZ + (c.endZ - midZ) * u;
-      py = (c.ledgeY - 0.32) + (c.endY - (c.ledgeY - 0.32)) * smoothstep(0.58, 0.86, t);
+      const u = smoothstep(0.64, 0.98, t);
+      px = hangX + (c.endX - hangX) * u;
+      pz = hangZ + (c.endZ - hangZ) * u;
+      py = clearY + (c.endY - clearY) * u;
     }
     if (c.stepFlag === 0 && t >= 0.16) { c.stepFlag = 1; if (footstepSound) footstepSound(c.surf, 0.72, false); }
-    if (c.stepFlag === 1 && t >= 0.62) { c.stepFlag = 2; if (footstepSound) footstepSound(c.surf, 0.80, false); }
-    if (c.stepFlag === 2 && t >= 0.88) { c.stepFlag = 3; if (footstepSound) footstepSound(c.surf, 0.92, false); }
+    if (c.stepFlag === 1 && t >= 0.66) { c.stepFlag = 2; if (footstepSound) footstepSound(c.surf, 0.80, false); }
+    if (c.stepFlag === 2 && t >= 0.90) { c.stepFlag = 3; if (footstepSound) footstepSound(c.surf, 0.92, false); }
   }
 
   footPos.set(px, py, pz);

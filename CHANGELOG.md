@@ -4,8 +4,18 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
+## 2026-12-25 — Fix HUD overlap, floating string lights, skiff collision, rock dome & pier climb (PR #5)
+- **Branch:** `fix/hud-stringlights-skiffs-rockdome-pierclimb` (auto-merged to `main`)
+- **What changed:**
+  - `src/styles/hud.css`: Stacked `#wh_p` (`WHISTLE BOAT`) and `#call_p` (`CALL PARTNER`) cleanly at `right: 12px` above `#bar` (`bottom: 62px / 98px`) instead of `right: calc(12px + 292px)` so they never overlap the bottom-right toolbar; raised `#rpop,#wpop,#wdpop` to `z-index: 8`.
+  - `src/game/openWater.js`: Anchored pier festoon string lights strictly onto actual placed lantern collars (`y = 3.50`, `pz = 15`, `25`, and dynamic `lastLPz`) instead of hardcoded `min(pierLen+4, 36)`, and removed the broken `b1 -> b3` beach-spanning floating wire. Softened `graniteTex`/`graniteNormal` repeat (`1.5, 1.5`). Added `dome`/`baseY` support to `addOBBSurf` for natural curved rocks (`rTop = y + max.y * sy * 0.92`). Called `wildlifeMgr.resolveSkiffCols` alongside `resolveBoatCol` in walking, boarding, crash-slide, and bike loops.
+  - `src/engine/wildlife.js`: Added `resolveSkiffCols(pos, rad)` so players can no longer walk straight inside moored/beached fishing skiffs (still jumpable onto thwarts above `y + 0.62`); trimmed painted gunwale rub rails (`4.55 -> 3.92`, `x: ±0.77, z: -0.32`) flush inside hull sheer.
+  - `src/engine/humanCharacter.js`: Added elliptical dome-height falloff inside `querySupportSurface` for `sf.dome` boulders so feet follow curved stone slopes instead of floating on a flat rectangular air shelf; fixed `stepClimbMotion` `climb` trajectory to hold the climber cleanly outside the vertical pier edge (`hangOff = 0.56 m`) while pulling vertically above deck height (`ledgeY + 0.04`) BEFORE stepping forward, preventing knees/hips from clipping through timber pier beams.
+- **Why:** Fixes all five visual/physics bugs caught in testing screenshots (HUD button overlap, floating pier/beach light wires, floating feet on sloped boulder edges, walking through moored skiffs, and clipping through the pier side when climbing out of water near the fisherman).
+
 ## 2026-12-25 — Replace wood-grain rock texture with coastal granite, remove clipping cap & differentiate NPCs (PR #4)
-- **Branch:** `fix/granite-tex-npc-distinct-cap-wrench` (auto-merged to `main`)
+- **Commit:** `6d73fbe` (merged from `fix/granite-tex-npc-distinct-cap-wrench`)
+- **Branch:** `main`
 - **What changed:**
   - `src/game/openWater.js`: Replaced the wavy concentric wood-grain `rock_albedo.webp` / `rock_normal.webp` on `rockM` with a seamless one-time `256×256` procedural speckled coastal granite albedo + Sobel micro-bump normal map (`shale_granite_v5`) — real quartz/feldspar/mica mineral flecks and zero tree-ring ripples!
   - `src/engine/npcs.js`: Removed the clipping red saucer cap from `boatyard` and `bike` mechanics (raised `pier` fisherman's straw hat cleanly above hair curls at `y = 0.172`). Differentiated all 3 male NPCs via luminance-preserving `onBeforeCompile` uniform & hair recoloring (preserving fabric folds/stitching while turning `boatyard` into a tall navy-jacket mechanic with dark apron, `bike` into a leaner crimson-jersey mechanic with chestnut hair and no apron, and `pier` into a weathered sea-teal fisherman with silver-grey hair/beard and straw hat) plus distinct skin tints & builds. Seated the mechanic's wrench handle deeper into the curled right fist (`y - 0.042, z + 0.068`, `PI * 0.48`) and shifted the brass impeller directly beneath the wrench jaw (`-0.04, 1.13, 0.60`).
