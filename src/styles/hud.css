@@ -194,6 +194,7 @@ canvas{display:block}
 #mplv button{padding:4px 7px;font-size:8.5px;margin:0}
 #mplv button.act{background:var(--accent);border-color:var(--accent);color:#fff}
 #mp #mpe{border-color:#d93829;color:#d93829}
+#bar button:disabled,#race_end.locked{opacity:.42;cursor:not-allowed}
 #race_end{position:fixed;z-index:5;left:122px;top:calc(108px + env(safe-area-inset-top,0px));font:600 9.5px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:#fff;background:rgba(196,48,34,.90);border:1px solid rgba(255,255,255,.28);border-radius:999px;padding:6px 11px;cursor:pointer;backdrop-filter:blur(8px)}
 #race_end:hover{background:#d93829}
 #race_res{position:fixed;inset:0;z-index:16;display:flex;align-items:center;justify-content:center;background:rgba(12,12,14,.42);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);padding:16px}

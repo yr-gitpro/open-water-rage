@@ -151,6 +151,8 @@ export function createMultiplayerManager({
   let wsHbTimer = null;
   let pingTimer = null;
   let hostGraceTimer = null;
+  let hostClockOffMs = 0;
+  let hasHostClockOff = false;
 
   let isHost = false;
   let code = '';
@@ -544,6 +546,8 @@ export function createMultiplayerManager({
       }
       notifyPeers();
       maybeOfferRtc(entry);
+      // Calibrate RTT + host wall-clock offset immediately so race countdowns hit GO! simultaneously
+      sendCtrlToPeer(entry, { type: 'ping', t: performance.now() });
     } else if (isNew) {
       notifyPeers();
     }
@@ -613,11 +617,18 @@ export function createMultiplayerManager({
         removePeer(id, 'left');
       }
     } else if (msg.type === 'ping' && entry) {
-      sendCtrlToPeer(entry, { type: 'pong', t: msg.t });
+      sendCtrlToPeer(entry, { type: 'pong', t: msg.t, st: Date.now() });
     } else if (msg.type === 'pong' && entry) {
       const rtt = Math.round(performance.now() - msg.t);
       if (rtt >= 0 && rtt < 5000) {
         entry.rtt = entry.rtt ? Math.round(entry.rtt * 0.6 + rtt * 0.4) : rtt;
+        if (!isHost && entry.isHost && Number.isFinite(msg.st)) {
+          const rawOff = (msg.st + rtt * 0.5) - Date.now();
+          hostClockOffMs = (!hasHostClockOff || Math.abs(rawOff - hostClockOffMs) > 2500)
+            ? rawOff
+            : (hostClockOffMs * 0.7 + rawOff * 0.3);
+          hasHostClockOff = true;
+        }
         notifyPeers();
       }
     }
@@ -995,6 +1006,8 @@ export function createMultiplayerManager({
     code = '';
     topic = '';
     isHost = false;
+    hostClockOffMs = 0;
+    hasHostClockOff = false;
     usedColors.clear();
     usedColors.add(0);
 
@@ -1188,6 +1201,7 @@ export function createMultiplayerManager({
     isHost: () => isHost,
     getCode: () => code,
     getColorIdx: () => myColorIdx,
+    getHostClockOffset: () => hostClockOffMs,
     getBestRtt: () => {
       let best = 0;
       for (const p of peers.values()) if (p.rtt > 0 && (!best || p.rtt < best)) best = p.rtt;
