@@ -4,8 +4,17 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
+## 2026-12-25 — Wider sand damage visibility (43 m) & wind-scaled footprint fade (PR #16)
+- **Branch:** `fix/sand-draw-distance-wind-footprints` (auto-merged to `main`)
+- **What changed:**
+  - `src/game/openWater.js`:
+    - Expanded `sandMesh` cell size `DC` `0.13 → 0.24` (same `181×181` vertex count, **zero extra GPU vertices/draw calls**), widening visible sand damage from `23.4 m` to **`43.2 m × 43.2 m`** (`±21.6 m` radius, full 100% strength out to **`19.4 m`** via `av * 10`, scrolling less often at `9.5 m`). Widened longitudinal boat scar length (`hl` `0.58 → 0.74`) and footprint dimple radius (`0.24, 0.30`) so troughs and prints stay smooth across the wider grid.
+    - Added natural **wind-scaled footprint fade** driven by `windStr` (wet sand resists wind up to 45%): **Calm** = permanent, **Normal/Breeze** (`0.35`) ≈ `3.3 min`, **Mid/Windy** (`0.65`) ≈ `1.5 min`, **Strong/Gale** (`1.0`) ≈ `43 s` (a little faster, not instant). Active shore waves (`swashAt`) continue to erode both footprints and shoreline boat scars slowly; dry boat sand damage stays permanent.
+- **Why:** Screenshot showed the boat trough fading out around `10–11 m` away at the edge of the `23.4 m` grid, and footprints should gradually fill in faster under stronger wind while remaining gentle in normal/mid wind.
+
 ## 2026-12-25 — Speed-scaled boat sand gouge, 280 persistent scars & live swash-only fade (PR #15)
-- **Branch:** `fix/speed-sand-damage-swash-fade` (auto-merged to `main`)
+- **Commit:** `3afaa70` (merged from `fix/speed-sand-damage-swash-fade`)
+- **Branch:** `main`
 - **What changed:**
   - `src/game/openWater.js`:
     - **Fixed mid-beach trough cutoff:** Raised `boatScars` ring buffer from `72 → 280` slots (spacing `0.22 → 0.28 m`, keeping up to **`~78 m`** of continuous boat trail instead of clipping at `~15 m`!), added a `0.35 s` `offSandT` grace window so brief bounces never break the trail, and gently rounded the deep-V hull profile (`1 - (|u|*0.72 + u²*0.28)`).

@@ -6043,7 +6043,7 @@ function stepCharEnvInteract(idx,o,active,dt,isAir){
      const pressA=clamp(.85+(isHaul?.38:0)+min(.35,hSpd*.08),.7,1.4);
      /* REAL 3D sculpted sand depression + crisp anatomical footprint decal seated cleanly above it! */
      if(typeof sandAt==='function'&&sandAt(fx,fz)){
-      press(fx,fz,rootYaw,.16,.22,sType==='wetSand'?.024*pressA:.048*pressA,false);
+      press(fx,fz,rootYaw,.24,.30,sType==='wetSand'?.018*pressA:.034*pressA,false);
      }
      stampFootprint(o,fx,fz,rootYaw,sideSign,pressA*1.15,scaleFoot);
      spawnSandHeelFlick(fx,sandSurfaceY(o,fx,fz),fz,rootYaw,max(.8,hSpd),false);
@@ -6109,8 +6109,8 @@ const dum=new T.Object3D();dum.rotation.order='YXZ';
 function decals(geo,mat,n){const m=new T.InstancedMesh(geo,mat,n);dum.scale.set(0,0,0);dum.updateMatrix();for(let i=0;i<n;i++){m.setMatrixAt(i,dum.matrix);m.setColorAt(i,new T.Color(1,1,1));}m.frustumCulled=false;m.receiveShadow=true;m.userData.i=0;m.userData.die=new Array(n).fill(Infinity);scene.add(m);return m;}
 function stamp(m,x,y,z,rx,ry,rz,sx,sz,wet){const i=m.userData.i++%m.count;dum.position.set(x,y,z);dum.rotation.set(rx,ry,rz);dum.scale.set(sx,1,sz);dum.updateMatrix();m.userData.die[i]=wet?time+7+random()*5:Infinity;m.setMatrixAt(i,dum.matrix);m.setColorAt(i,new T.Color().setScalar(wet?.65:1));m.instanceMatrix.needsUpdate=m.instanceColor.needsUpdate=true;}
 const clods=decals((()=>{const g=new T.DodecahedronGeometry(.07,0);g.scale(.95,.26,.90);return g;})(),new T.MeshStandardMaterial({color:lin('#d8c08e'),map:fineSandTex,roughness:1}),700);
-/* deformable sand: 23.4m × 23.4m 3D height-field (same vertex count, >2× area!) + persistent speed-scaled boat scars */
-const DN=181,DC=.13,DH=90,DL=46,NN=DN*DN;
+/* deformable sand: 43.2m × 43.2m 3D height-field (same 181×181 vertices, >3× range!) + persistent speed-scaled boat scars */
+const DN=181,DC=.24,DH=90,DL=46,NN=DN*DN;
 const MAX_SCARS=280,boatScars=[];let scarPtr=0,offSandT=0,fpWaveT=0;
 function setAttrRange(attr,offset,count){if(attr.clearUpdateRanges){attr.clearUpdateRanges();if(count!==-1)attr.addUpdateRange(offset,count);}else if(attr.updateRange){attr.updateRange.offset=offset;attr.updateRange.count=count;}}
 let defD=new Float32Array(NN),defF=new Float32Array(NN),ox=1e9,oz=1e9,slump=0,tideT=0,r0=DN,r1=-1;
@@ -6140,7 +6140,7 @@ function meshY(o,x,z){
  const u=min(127.999,a/(2*PI)*128),v=min(39.999,hypot(x-o.x,z-o.z)/(1.38*edge(o,a))*40),i=u|0,j=v|0,f=u-i,h=v-j,q=j*129+i;
  return f+h<1?g[q]+f*(g[q+1]-g[q])+h*(g[q+129]-g[q]):g[q+130]+(1-f)*(g[q+129]-g[q+130])+(1-h)*(g[q+1]-g[q+130]);}
 function sandCentre(x,z){
- if(hypot(x-ox-DH*DC,z-oz-DH*DC)<5.5)return;
+ if(hypot(x-ox-DH*DC,z-oz-DH*DC)<9.5)return;
  const nx=Math.round(x/DC-DH)*DC,nz=Math.round(z/DC-DH)*DC,si=Math.round((nx-ox)/DC),sj=Math.round((nz-oz)/DC),old=defD,oldF=defF;ox=nx;oz=nz;defD=new Float32Array(NN);defF=new Float32Array(NN);
  dG.attributes.flatSand.array=defF;
  const L=[],col=new T.Color();
@@ -6154,14 +6154,14 @@ function sandCentre(x,z){
   defD[k]=keep?old[oj*DN+oi]:ripple(wx,wz,y);
   defF[k]=keep?oldF[oj*DN+oi]:0;
   dP[k*3]=wx;dP[k*3+2]=wz;dU[k*2]=wx/4.5;dU[k*2+1]=wz/4.5;
-  const av=clamp((1-max(abs(i-DH),abs(j-DH))/DH)*7,0,1)*clamp((y-.02)*6,0,1)*clamp((2.6-y)*2.0,0,1);dA[k]=av;if(av>.01)anyVis=true;}
+  const av=clamp((1-max(abs(i-DH),abs(j-DH))/DH)*10,0,1)*clamp((y-.02)*6,0,1)*clamp((2.6-y)*2.0,0,1);dA[k]=av;if(av>.01)anyVis=true;}
  /* Re-stamp persistent boat hull scars whenever the heightfield window scrolls back over them! */
  const xMax=ox+(DN-1)*DC,zMax=oz+(DN-1)*DC;
  for(let i=0;i<boatScars.length;i++){
   const sc=boatScars[i];if(sc.wash>=.98)continue;
-  if(sc.x>ox-1.5&&sc.x<xMax+1.5&&sc.z>oz-1.5&&sc.z<zMax+1.5){
+  if(sc.x>ox-1.8&&sc.x<xMax+1.8&&sc.z>oz-1.8&&sc.z<zMax+1.8){
    const k=1-sc.wash;
-   press(sc.x,sc.z,sc.h,sc.hw,.58,sc.d*k,true,true,sc.bm*k);
+   press(sc.x,sc.z,sc.h,sc.hw,.74,sc.d*k,true,true,sc.bm*k);
   }
  }
  sandHasVis=anyVis;sandMesh.visible=anyVis;
@@ -6231,7 +6231,7 @@ function stepSand(dt){
    const bm=.48+.64*impactF;
    for(let k=1;k<=n;k++){
     const px=trkX+(S.x-trkX)*k/n,pz=trkZ+(S.z-trkZ)*k/n;
-    press(px,pz,S.h,hw,.58,dep,true,false,bm);
+    press(px,pz,S.h,hw,.74,dep,true,false,bm);
     const sc={x:px,z:pz,h:S.h,d:dep,hw,bm,wash:0};
     if(boatScars.length<MAX_SCARS)boatScars.push(sc);
     else{boatScars[scarPtr]=sc;scarPtr=(scarPtr+1)%MAX_SCARS;}
@@ -6268,15 +6268,18 @@ function stepSand(dt){
  fpWaveT+=dt;
  if(fpWaveT>.5){fpWaveT=0;
   const o0=footIsle||near[0];
-  if(o0){
-   let fpDirty=false;
-   for(let i=0;i<FP_MAX;i++){
-    const fd=fpData[i];if(fpFadeArr[i]<=0||fd.y<-50)continue;
-    if(!swashAt(o0,fd.x,fd.z).active)continue;
-    fpFadeArr[i]=max(0,fpFadeArr[i]-.012);fpDirty=true;
-   }
-   if(fpDirty)fpGeo.attributes.aFade.needsUpdate=true;
+  /* Wind slowly fills footprints (Calm=permanent, Breeze~3.3m, Mid~1.5m, Gale~43s); damp sand resists wind! */
+  const wA=clamp(windStr,0,1);
+  const baseWind=wA>.05?(.0012+wA*wA*.0105):0;
+  let fpDirty=false;
+  for(let i=0;i<FP_MAX;i++){
+   const fd=fpData[i];if(fpFadeArr[i]<=0||fd.y<-50)continue;
+   const waveHit=o0?swashAt(o0,fd.x,fd.z).active:false;
+   const fadeAmt=(waveHit?.012:0)+baseWind*(1-fd.wet*.45);
+   if(fadeAmt<=0)continue;
+   fpFadeArr[i]=max(0,fpFadeArr[i]-fadeAmt);fpDirty=true;
   }
+  if(fpDirty)fpGeo.attributes.aFade.needsUpdate=true;
  }
  /* update expanding GPU water ripple pool + active count early-out */
  let activeRip=0;
