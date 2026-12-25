@@ -884,7 +884,7 @@ const graniteTex=tex((g,w,h)=>{
  }
  g.putImageData(img,0,0);
 },_grSize,_grSize,true);
-graniteTex.repeat.set(2,2);
+graniteTex.repeat.set(1.5,1.5);
 const graniteNormal=tex((g,w,h)=>{
  const img=g.createImageData(w,h),d=img.data;
  const at=(x,y)=>_grH[(((y%h)+h)%h)*w+(((x%w)+w)%w)];
@@ -895,7 +895,7 @@ const graniteNormal=tex((g,w,h)=>{
  }
  g.putImageData(img,0,0);
 },_grSize,_grSize,false);
-graniteNormal.repeat.set(2,2);
+graniteNormal.repeat.set(1.5,1.5);
 let rockM=M('#e6e4de',.86,0,{map:graniteTex,normalMap:graniteNormal,normalScale:new T.Vector2(.85,.85),vertexColors:true});
 rockM.onBeforeCompile=sh=>{
  sh.vertexShader='varying float vRkY;\n'+sh.vertexShader.replace(
@@ -971,10 +971,10 @@ function addOBB(o,cx,cz,yaw,lx,lz,hw,hd,topY=Infinity,surf='stone',climbable=fal
 function addCylSurf(o,x,z,r,topY,surf='stone',climbable=true,blockCol=true,stepUp=false){
  if(blockCol)o.cols.push({t:'c',x,z,r,topY,stepUp});
  if(o.surfaces)o.surfaces.push({t:'c',x,z,r,topY,surf,climbable});}
-function addOBBSurf(o,cx,cz,yaw,lx,lz,hw,hd,topY,surf='wood',climbable=true,blockCol=true,stepUp=false){
+function addOBBSurf(o,cx,cz,yaw,lx,lz,hw,hd,topY,surf='wood',climbable=true,blockCol=true,stepUp=false,dome=false,baseY=0){
  const s=sin(yaw),c=cos(yaw),wx=cx+c*lx+s*lz,wz=cz-s*lx+c*lz;
  if(blockCol)o.cols.push({t:'obb',x:wx,z:wz,ux:s,uz:c,hw,hd,topY,stepUp});
- if(o.surfaces)o.surfaces.push({t:'obb',x:wx,z:wz,ux:s,uz:c,hw,hd,topY,surf,climbable});}
+ if(o.surfaces)o.surfaces.push({t:'obb',x:wx,z:wz,ux:s,uz:c,hw,hd,topY,surf,climbable,dome,baseY});}
 function addRoofZone(o,cx,cz,yaw,lx,lz,hw,hd,ceilY){
  const s=sin(yaw),c=cos(yaw);
  if(o.roofs)o.roofs.push({x:cx+c*lx+s*lz,z:cz-s*lx+c*lz,ux:s,uz:c,hw,hd,ceilY});}
@@ -1178,8 +1178,8 @@ function finishBuild(k,o,data){
  const _rkHW=(_rkB.max.x-_rkB.min.x)*.5,_rkHD=(_rkB.max.z-_rkB.min.z)*.5;
  for(let i=0;i<data.rocks.length;i+=6){
   const rxR=o.x+data.rocks[i],ryR=data.rocks[i+1],rzR=o.z+data.rocks[i+2],rsR=data.rocks[i+3],rsyR=data.rocks[i+4],ryaw=data.rocks[i+5];
-  const rTop=ryR+_rkB.max.y*rsyR*.86;
-  addOBBSurf(o,rxR,rzR,ryaw,_rkCX*rsR,_rkCZ*rsR,_rkHW*rsR,_rkHD*rsR,rTop,'stone',true,true,rTop-ground(o,rxR,rzR)<.42);
+  const rTop=ryR+_rkB.max.y*rsyR*.92,rBase=ground(o,rxR,rzR);
+  addOBBSurf(o,rxR,rzR,ryaw,_rkCX*rsR,_rkCZ*rsR,_rkHW*rsR,_rkHD*rsR,rTop,'stone',true,true,rTop-rBase<.42,true,rBase);
  }
  /* timber boardwalk plaza + stone curb inset + extended harbor pier */
  const ux=o.ux,uz=o.uz,tx=o.tx,tz=o.tz,faceSea=atan2(ux,uz);
@@ -1208,8 +1208,14 @@ function finishBuild(k,o,data){
   plazaG.add(sb);
   addOBBSurf(o,o.vx,o.vz,faceSea,bsx,bsz,.32,.88,2.54+.50,'stone',true,true);
  }
- for(const sx of[-1.9,1.9])makeStringLights(V3(sx,3.2,15),V3(sx,3.2,25),plazaG,5);
- makeStringLights(V3(-1.9,3.2,min(pierLen+4,36)),V3(1.9,3.2,min(pierLen+4,36)),plazaG,5);
+ /* Anchor pier string lights strictly onto actual placed pier lantern posts (zero floating poles!) */
+ let lastLPz=25;
+ for(let pz=10;pz<=5+pierLen;pz+=5){if(pz===15||pz===25||pz>=pierLen+2)lastLPz=pz;}
+ for(const sx of[-1.9,1.9]){
+  makeStringLights(V3(sx,3.50,15),V3(sx,3.50,25),plazaG,5);
+  if(lastLPz>25)makeStringLights(V3(sx,3.50,25),V3(sx,3.50,lastLPz),plazaG,6);
+ }
+ makeStringLights(V3(-1.9,3.50,lastLPz),V3(1.9,3.50,lastLPz),plazaG,4);
  const dr=new T.Mesh(new T.RingGeometry(2.6,3.2,32),dockRingM);dr.rotation.x=-PI/2;dr.position.set(-3.55,.12,pierLen-5);dr.renderOrder=3;dr.userData.keepSeparate=true;plazaG.add(dr);dockRings.push(dr);o.dr=dr;
  /* Coastal fisherman casting off the starboard pier edge! */
  makeClerk(o,plazaG,1.38,1.62,pierLen-2.2,'pier',PI*.48);
@@ -1228,8 +1234,6 @@ function finishBuild(k,o,data){
  if(o.theme===1)makeBuilding(o,G,-13.8,10.6,4.8,4,2.9,'villa',faceSea-.2);
  o.deckRects.push({ox:b1.wx,oz:b1.wz,ux:sin(faceSea+.08),uz:cos(faceSea+.08),tx:cos(faceSea+.08),tz:-sin(faceSea+.08),f0:-2.9,f1:4.2,s0:-3.9,s1:3.9,y:2.64,surf:'wood'});
  o.deckRects.push({ox:b3.wx,oz:b3.wz,ux:sin(faceSea-.16),uz:cos(faceSea-.16),tx:cos(faceSea-.16),tz:-sin(faceSea-.16),f0:-3.05,f1:3.05,s0:-4.15,s1:4.15,y:2.72,surf:'wood'});
- const fy1=faceSea+.08,fy3=faceSea-.16;
- makeStringLights(V3(b1.wx-o.x+cos(fy1)*3.9+sin(fy1)*4.6,b1.wy+2.95,b1.wz-o.z-sin(fy1)*3.9+cos(fy1)*4.6),V3(b3.wx-o.x-cos(fy3)*3.5+sin(fy3)*2.5,b3.wy+2.95,b3.wz-o.z+sin(fy3)*3.5+cos(fy3)*2.5),G,8);
  /* photorealistic beach bonfire: stone ring, glowing coal bed, charred driftwood logs & volumetric fire */
  const cfa=o.da+.52,cfr=edge(o,cfa)*.82,cx=cos(cfa)*cfr,cz=sin(cfa)*cfr,cy=ground(o,o.x+cx,o.z+cz);
  const {cf,fl}=buildBonfireGroup(bonfireAssets,cx,cy,cz,rockG,rockM,trunkM,bMesh);
@@ -1880,7 +1884,7 @@ function stepBike(dt,o){
  if(footGround(o,nx,nz)>-.28){bike.x=nx;bike.z=nz;}
  else{bike.speed*=.25;}
  const tmpP=V3(bike.x,bike.y,bike.z);
- resolveCols(o,tmpP,.56);resolveBoatCol(tmpP,.60);
+ resolveCols(o,tmpP,.56);resolveBoatCol(tmpP,.60);wildlifeMgr.resolveSkiffCols(tmpP,.58);
  if(hypot(tmpP.x-bike.x,tmpP.z-bike.z)>.06){bike.speed*=.45;bike.x=tmpP.x;bike.z=tmpP.z;}
  const hF2=footGround(o,bike.x+fx*BIKE_GEO.FRONT_Z,bike.z+fz*BIKE_GEO.FRONT_Z);
  const hR2=footGround(o,bike.x+fx*BIKE_GEO.REAR_Z,bike.z+fz*BIKE_GEO.REAR_Z);
@@ -4501,7 +4505,7 @@ function stepFoot(dt){
    const moveSpd=min(3.8,max(1.5,nd*2.8));
    footVx+=((ndx/nd)*moveSpd-footVx)*min(1,dt*12);footVz+=((ndz/nd)*moveSpd-footVz)*min(1,dt*12);
    footPos.x+=footVx*dt;footPos.z+=footVz*dt;
-   resolveCols(o,footPos,.46);resolveBoatCol(footPos,.48);
+   resolveCols(o,footPos,.46);resolveBoatCol(footPos,.48);wildlifeMgr.resolveSkiffCols(footPos,.48);
    const rawY=footGround(o,footPos.x,footPos.z),wY=wave(footPos.x,footPos.z),wdNow=max(0,wY-rawY);
    footPos.y=max(rawY,wY-1.08);
    const ty=atan2(ndx,ndz);footYaw+=atan2(sin(ty-footYaw),cos(ty-footYaw))*min(1,dt*12);
@@ -4530,7 +4534,7 @@ function stepFoot(dt){
    if(footPos.y<=gy){footPos.y=gy;crashAir=false;crashVx*=.35;crashVz*=.35;crashVy=0;shake=max(shake,.45);thud(.45);}
   }else{
    footPos.x+=crashVx*dt;footPos.z+=crashVz*dt;crashVx*=exp(-5*dt);crashVz*=exp(-5*dt);
-   resolveCols(o,footPos,.5);resolveBoatCol(footPos,.55);footPos.y=max(0,footGround(o,footPos.x,footPos.z));}
+   resolveCols(o,footPos,.5);resolveBoatCol(footPos,.55);wildlifeMgr.resolveSkiffCols(footPos,.52);footPos.y=max(0,footGround(o,footPos.x,footPos.z));}
   walker.position.copy(footPos);walker.rotation.y=footYaw;
   animateWalker(dt,0,false,false);return;}
  /* === INTERACTIVE 3D CLIMBING & MANTLING (CHAIRS, TABLES, CRATES, ROCKS, PIER EDGE) === */
@@ -4605,7 +4609,7 @@ function stepFoot(dt){
  }
  resolveCols(o,footPos,.48);
  /* solid boat hull collision — character can NEVER walk through OW·01! */
- if(!crashAir)resolveBoatCol(footPos,.48);
+ if(!crashAir){resolveBoatCol(footPos,.48);wildlifeMgr.resolveSkiffCols(footPos,.48);}
  /* === WEIGHTY BOW-LEVER ROPE PULLING (ONLY WHEN ROPE IS GENUINELY TAUT!) === */
  let isPulling=false;
  if(ropeTied){
