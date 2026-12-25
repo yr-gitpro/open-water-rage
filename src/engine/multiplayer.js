@@ -30,6 +30,7 @@ const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ICE_SERVERS = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun2.l.google.com:19302' },
   { urls: 'stun:stun.cloudflare.com:3478' },
 ];
 
@@ -227,8 +228,9 @@ export function createMultiplayerManager({
       dc.onopen = () => { notifyPeers(); };
       dc.onmessage = (ev) => { decodeFastPacket(entry, ev.data); };
       dc.onclose = () => { entry.fastDC = null; };
-      dc.onerror = () => { /* keep ctrl alive */ };
-    } catch (_) {
+      dc.onerror = (err) => { console.warn('[MP] fastDC error:', err); };
+    } catch (err) {
+      console.warn('[MP] fastDC attach failed:', err);
       entry.fastDC = null;
     }
   }
@@ -263,11 +265,9 @@ export function createMultiplayerManager({
     entry.colorIdx = isHost ? allocColor() : (expectedHost ? 0 : 1);
     peers.set(id, entry);
 
-    // Attach fast UDP channel immediately once RTCPeerConnection is available
-    if (conn.peerConnection) attachFastChannel(entry, conn);
-
+    // Attach fast UDP channel strictly AFTER ow-ctrl finishes initial SDP handshake & opens
     conn.on('open', () => {
-      if (!entry.fastDC && conn.peerConnection) attachFastChannel(entry, conn);
+      if (conn.peerConnection) attachFastChannel(entry, conn);
       sendCtrl(entry, { type: 'hello', name: myName, colorIdx: myColorIdx });
       if (isHost) {
         sendCtrl(entry, { type: 'assign', colorIdx: entry.colorIdx });
@@ -370,6 +370,15 @@ export function createMultiplayerManager({
         connecting = false;
         resolve(ok);
       };
+      const fail = (msg) => {
+        if (settled) return;
+        settled = true;
+        connecting = false;
+        clearTimeout(timeout);
+        leave(true);
+        status(msg);
+        resolve(false);
+      };
 
       const targetId = isHost ? (ROOM_PREFIX + code) : undefined;
       try {
@@ -383,41 +392,55 @@ export function createMultiplayerManager({
       }
 
       const timeout = setTimeout(() => {
-        if (!active) {
-          status('Signaling timed out. Try again.');
-          leave(true);
-          done(false);
-        }
-      }, 12000);
+        fail(isHost ? 'Signaling timed out. Try again.' : `Could not reach ${code} (host closed or NAT blocked).`);
+      }, 14000);
 
       peer.on('open', (id) => {
         myId = id;
-        active = true;
         sendAcc = 0;
         pingAcc = 0;
         if (isHost) {
+          // Host room is live as soon as signaling registers the room code ID
+          active = true;
           clearTimeout(timeout);
           status('Share code or invite link.');
           notifyPeers();
           done(true);
         } else {
+          // Guest stays active=false until hostConn ACTUALLY opens (keeps timeout & error abort live!)
+          status(`Linking P2P to ${code}…`);
           const hostConn = peer.connect(ROOM_PREFIX + code, {
             reliable: true,
             serialization: 'json',
             label: 'ow-ctrl',
           });
+          if (!hostConn) {
+            fail('Could not start P2P connection.');
+            return;
+          }
           bindConnection(hostConn, true);
+          const pc = hostConn.peerConnection;
+          if (pc) {
+            pc.addEventListener('iceconnectionstatechange', () => {
+              if (!settled && pc.iceConnectionState === 'failed') {
+                fail('Direct P2P blocked by NAT/firewall.');
+              }
+            });
+          }
           hostConn.once('open', () => {
+            if (settled) return;
+            active = true;
             clearTimeout(timeout);
             status('');
             notifyPeers();
             done(true);
           });
-          hostConn.once('error', () => {
-            clearTimeout(timeout);
-            status(`Room ${code} not found.`);
-            leave(true);
-            done(false);
+          hostConn.once('close', () => {
+            fail(`Room ${code} closed or unreachable.`);
+          });
+          hostConn.once('error', (err) => {
+            console.warn('[MP] hostConn error:', err);
+            fail(`Room ${code} not found.`);
           });
         }
       });
@@ -428,20 +451,13 @@ export function createMultiplayerManager({
 
       peer.on('error', (err) => {
         const type = err && err.type ? err.type : '';
-        if (type === 'unavailable-id') {
-          status('Room code in use — try hosting again.');
-        } else if (type === 'peer-unavailable') {
-          status(`Room ${code} not found.`);
-        } else if (type === 'network' || type === 'disconnected') {
-          status('Network signal lost.');
-        } else {
-          status('Connection error. Try again.');
-        }
-        if (!active) {
-          clearTimeout(timeout);
-          leave(true);
-          done(false);
-        }
+        console.warn('[MP] peer error:', type, err);
+        let msg = 'Connection error. Try again.';
+        if (type === 'unavailable-id') msg = 'Room code in use — try hosting again.';
+        else if (type === 'peer-unavailable') msg = `Room ${code} not found — keep host tab open.`;
+        else if (type === 'network' || type === 'disconnected') msg = 'Network signal lost.';
+        if (!settled) fail(msg);
+        else status(msg);
       });
     });
   }

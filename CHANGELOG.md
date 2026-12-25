@@ -4,8 +4,19 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
+## 2026-12-25 — Fix multiplayer Join hanging at "Joining <CODE>…" (PR #10)
+- **Branch:** `fix/multiplayer-join-timeout-handshake` (auto-merged to `main`)
+- **What changed:**
+  - `src/engine/multiplayer.js`:
+    - Fixed critical join lifecycle bug: `active = true` was previously set on `peer.on('open')` **before** the guest's `hostConn` opened, which disabled both the connection timeout and the `peer.on('error')` (`peer-unavailable`, etc.) abort handler and locked `connecting = true` permanently. Guests now stay `active = false` until `hostConn` emits `'open'`, and timeout (`14 s`), `peer.on('error')`, `hostConn.once('close')`, `hostConn.once('error')`, and `iceconnectionstatechange === 'failed'` all check `!settled` and cleanly reset `connecting = false` with an actionable error message.
+    - Moved `attachFastChannel(entry, conn)` (`ow-fast`, `ordered: false, maxRetransmits: 0, negotiated: true, id: 42`) strictly inside `conn.on('open')` so it never interferes with PeerJS's initial SDP offer/answer handshake.
+    - Added a 4th Google STUN server (`stun2.l.google.com:19302`), staged join status (`Joining <CODE>…` → `Linking P2P to <CODE>…`), and `console.warn` diagnostics on errors.
+  - `index.html` & `src/game/openWater.js`: Increased `#mpi` `maxlength` (`5 → 128`) and added `parseRoomInput()` so pasting either a 5-char room code (even with spaces/lowercase) OR a full `?room=CODE` invite link works cleanly.
+- **Why:** Fixes the Join button getting stuck forever on `"Joining <CODE>…"` reported in testing when the room code wasn't active, signaling returned `peer-unavailable`, or P2P handshake failed/timed out.
+
 ## 2026-12-25 — Carve real shadowed 3D boat trough directly into `sandMesh` & soften beach ripples (PR #9)
-- **Branch:** `fix/real-3d-sand-boat-trough` (auto-merged to `main`)
+- **Commit:** `65ef847` (merged from `fix/real-3d-sand-boat-trough`)
+- **Branch:** `main`
 - **What changed:**
   - `src/game/openWater.js`:
     - Removed the unshadowed flat orange `tireTracks` `style = 3` decal slab from `stepSand` completely so the boat trough receives **real boat shadows, real ACES lighting, real quartz micro-grain, and zero hard rectangular edges**.

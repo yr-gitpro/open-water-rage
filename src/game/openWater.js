@@ -5643,9 +5643,15 @@ async function enterMp(code,host){
  const ok=await mpNet.join(code,host,name,{todMode,autoT,waveStr,windStr});
  if(ok){MP.code=code;MP.host=host;MP.go=0;showMp();}
  else showMp();}
+function parseRoomInput(raw){
+ const s=String(raw||'').trim();
+ const m=s.match(/[?&]room=([A-Za-z0-9]{5})/i);
+ if(m)return m[1].toUpperCase();
+ const c=s.toUpperCase().replace(/[^A-Z0-9]/g,'');
+ return c.length===5?c:'';}
 $('mpb').onclick=()=>{start();$('mpp').hidden=!$('mpp').hidden;};
 $('mpc').onclick=()=>{const c=makeRoomCode();enterMp(c,true);};
-$('mpk').onclick=()=>{const c=$('mpi').value.trim().toUpperCase();if(/^[A-Z0-9]{5}$/.test(c))enterMp(c,false);else say('Enter the 5-character code.');};
+$('mpk').onclick=()=>{const c=parseRoomInput($('mpi').value);if(c){$('mpi').value=c;enterMp(c,false);}else say('Enter the 5-character code or invite link.');};
 $('mpi').onkeydown=e=>{if(e.key==='Enter')$('mpk').click();};
 if($('mpn'))$('mpn').onchange=e=>{saveMpName(e.target.value);mpNet.setName(e.target.value);};
 if($('mpcopy'))$('mpcopy').onclick=()=>{
