@@ -310,8 +310,8 @@ function _curlFingers(root,sidePrefix,amt=.42){
    const q=new T.Quaternion().setFromAxisAngle(V3(1,0,0),amt*(k.endsWith('3')?.6:1));o.quaternion.multiply(q);}});}
 /* Live world-height shoe & lower-trouser wetness uniforms (darkens & adds glossy wet sheen when waves wash over feet!) */
 const crewWet=[
- {uWetY:{value:-99},uWetAmt:{value:0},wetH:0},
- {uWetY:{value:-99},uWetAmt:{value:0},wetH:0}
+ {uWetY:{value:-99},uWetAmt:{value:0},wetH:0,uSandDust:{value:0},uBaseY:{value:0}},
+ {uWetY:{value:-99},uWetAmt:{value:0},wetH:0,uSandDust:{value:0},uBaseY:{value:0}}
 ];
 const crewFabricNorm=fabricNormal.clone();crewFabricNorm.repeat.set(9,9);crewFabricNorm.needsUpdate=true;
 function enhanceCrewMaterial(m,idx){
@@ -336,16 +336,23 @@ function enhanceCrewMaterial(m,idx){
  m.onBeforeCompile=sh=>{
   sh.uniforms.uWetY=cw.uWetY;
   sh.uniforms.uWetAmt=cw.uWetAmt;
-  sh.vertexShader='varying float vCrewWY;\n'+sh.vertexShader.replace(
+  sh.uniforms.uSandDust=cw.uSandDust;
+  sh.uniforms.uBaseY=cw.uBaseY;
+  sh.uniforms.uSunDirC=U.sun;
+  sh.uniforms.uSunColC=U.sunC;
+  sh.uniforms.uNtC=U.night;
+  sh.vertexShader='varying float vCrewWY;varying vec3 vCrewWP;\n'+sh.vertexShader.replace(
    '#include <skinning_vertex>',
-   '#include <skinning_vertex>\nvCrewWY=(modelMatrix*vec4(transformed,1.)).y;'
+   '#include <skinning_vertex>\nvCrewWP=(modelMatrix*vec4(transformed,1.)).xyz;\nvCrewWY=vCrewWP.y;'
   );
-  sh.fragmentShader='uniform float uWetY,uWetAmt;varying float vCrewWY;\n'+sh.fragmentShader.replace(
+  sh.fragmentShader='uniform float uWetY,uWetAmt,uSandDust,uBaseY,uNtC;uniform vec3 uSunDirC,uSunColC;varying float vCrewWY;varying vec3 vCrewWP;\n'+sh.fragmentShader.replace(
    '#include <color_fragment>',
    `#include <color_fragment>
     float cWet=(1.-smoothstep(uWetY-.05,uWetY+.04,vCrewWY))*uWetAmt;
     float cWick=exp(-pow((vCrewWY-(uWetY+.025))/.035,2.))*uWetAmt*.25;
-    diffuseColor.rgb*=1.-cWet*.48-cWick*.26;`
+    diffuseColor.rgb*=1.-cWet*.48-cWick*.26;
+    float cDust=(1.-smoothstep(.04,.38,vCrewWY-uBaseY))*uSandDust*(1.-cWet*.85);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.58,.46,.30),cDust*.34);`
   ).replace(
    '#include <roughnessmap_fragment>',
    `#include <roughnessmap_fragment>
@@ -355,11 +362,20 @@ function enhanceCrewMaterial(m,idx){
    sh.fragmentShader=sh.fragmentShader.replace(
     '#include <emissivemap_fragment>',
     `#include <emissivemap_fragment>
-     totalEmissiveRadiance+=diffuseColor.rgb*vec3(.075,.026,.016);`
+     vec3 cV=normalize(cameraPosition-vCrewWP);
+     float cSSS=pow(max(dot(cV,-uSunDirC),0.),2.6)*(1.-uNtC*.85);
+     totalEmissiveRadiance+=diffuseColor.rgb*(vec3(.075,.026,.016)+uSunColC*vec3(.34,.15,.08)*cSSS);`
+   );
+  }else{
+   sh.fragmentShader=sh.fragmentShader.replace(
+    '#include <emissivemap_fragment>',
+    `#include <emissivemap_fragment>
+     float cRim=pow(1.-clamp(dot(normalize(vNormal),normalize(vViewPosition)),0.,1.),3.8);
+     totalEmissiveRadiance+=diffuseColor.rgb*uSunColC*cRim*(.085*(1.-uNtC*.78));`
    );
   }
  };
- m.customProgramCacheKey=()=>`crew_pbr_wet_${idx}_${isSkin?1:0}`;
+ m.customProgramCacheKey=()=>`crew_pbr_wet_p3_${idx}_${isSkin?1:0}`;
  m.needsUpdate=true;}
 function installGLBCrew(gltf,idx,label,quiet){
  try{
@@ -854,10 +870,10 @@ rockM.onBeforeCompile=sh=>{
   '#include <project_vertex>\n#ifdef USE_INSTANCING\nvRkY=(modelMatrix*instanceMatrix*vec4(transformed,1.)).y;\n#else\nvRkY=(modelMatrix*vec4(transformed,1.)).y;\n#endif'
  );
  sh.fragmentShader='varying float vRkY;\n'+sh.fragmentShader
-  .replace('#include <color_fragment>','#include <color_fragment>\nfloat rkWet=1.-smoothstep(.08,.76,vRkY);diffuseColor.rgb*=1.-rkWet*.54;')
+  .replace('#include <color_fragment>','#include <color_fragment>\nfloat rkWet=1.-smoothstep(.08,.76,vRkY);float rkAlgae=smoothstep(.04,.22,vRkY)*(1.-smoothstep(.24,.56,vRkY));diffuseColor.rgb*=mix(vec3(1.),vec3(.42,.47,.39),rkWet*.58+rkAlgae*.28);')
   .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.15,rkWet);');
 };
-rockM.customProgramCacheKey=()=>'shale_wet_v1';
+rockM.customProgramCacheKey=()=>'shale_wet_v2';
 
 let isleShaderRef=null;
 const bonfireAssets=createBonfireAssets(ASSETS,U);
@@ -5659,14 +5675,21 @@ function stepCharEnvInteract(idx,o,active,dt,isAir){
   st.wasDown=isDown;
   st.wasWet=submerged;}
  const cw=crewWet[idx];
+ cw.uBaseY.value=rootPos.y;
  if(anyWetFrame){
   cw.uWetAmt.value=min(1,cw.uWetAmt.value+dt*5.5);
   cw.wetH=max(cw.wetH,maxWetTop-rootPos.y);
   cw.uWetY.value=rootPos.y+cw.wetH;
- }else if(cw.uWetAmt.value>0){
-  cw.uWetAmt.value=max(0,cw.uWetAmt.value-dt/16.0);
-  cw.uWetY.value=rootPos.y+cw.wetH;
-  if(cw.uWetAmt.value<=.001)cw.wetH=0;
+  cw.uSandDust.value=max(0,cw.uSandDust.value-dt*1.4);
+ }else{
+  if(cw.uWetAmt.value>0){
+   cw.uWetAmt.value=max(0,cw.uWetAmt.value-dt/16.0);
+   cw.uWetY.value=rootPos.y+cw.wetH;
+   if(cw.uWetAmt.value<=.001)cw.wetH=0;
+  }
+  const onDrySand=o&&footSurfType(o,rootPos.x,rootPos.z,0)==='sand';
+  if(onDrySand)cw.uSandDust.value=min(1,cw.uSandDust.value+dt*.16);
+  else cw.uSandDust.value=max(0,cw.uSandDust.value-dt*.08);
  }}
 
 const dum=new T.Object3D();dum.rotation.order='YXZ';
@@ -6189,14 +6212,15 @@ leafM.onBeforeCompile=sh=>{
  );
 };
 leafM.customProgramCacheKey=()=>'palm_leaf_sss_v2';leafM.needsUpdate=true;
-sway(bushM,'wb',`#ifdef USE_INSTANCING
+const swaySSS=(mat,key,body,sssStr)=>{mat.onBeforeCompile=sh=>{sh.uniforms.uT=U.t;sh.uniforms.uW=U.windStr;sh.uniforms.uSunF=U.sun;sh.uniforms.uSunCF=U.sunC;sh.uniforms.uNtF=U.night;sh.vertexShader='uniform float uT,uW;varying vec3 vFolW;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n'+body).replace('#include <project_vertex>','#include <project_vertex>\n#ifdef USE_INSTANCING\nvFolW=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;\n#else\nvFolW=(modelMatrix*vec4(transformed,1.)).xyz;\n#endif');sh.fragmentShader='uniform vec3 uSunF,uSunCF;uniform float uNtF;varying vec3 vFolW;\n'+sh.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>\nfloat fSSS=pow(max(dot(normalize(cameraPosition-vFolW),-uSunF),0.),2.5)*(1.-uNtF*.9);\ntotalEmissiveRadiance+=diffuseColor.rgb*uSunCF*(fSSS*${sssStr.toFixed(2)});`);};mat.customProgramCacheKey=()=>key;mat.needsUpdate=true;};
+swaySSS(bushM,'wb_sss_v1',`#ifdef USE_INSTANCING
  transformed+=normalize(vec3(.8,0.,.6)*mat3(instanceMatrix))*max(0.,position.y+.15)*uW*.22*(.7+.3*sin(uT*4.8+instanceMatrix[3].x*.6+position.y*3.));
-#endif`);
-sway(hardCanopyM,'whc',`#ifdef USE_INSTANCING
+#endif`,0.34);
+swaySSS(hardCanopyM,'whc_sss_v1',`#ifdef USE_INSTANCING
  vec3 wlh=normalize(vec3(.8,0.,.6)*mat3(instanceMatrix));
  float fh=clamp((position.y-2.2)/2.2,0.,1.);
  transformed+=wlh*fh*uW*.42*(.72+.28*sin(uT*2.8+instanceMatrix[3].x*.35+position.x*1.8));
-#endif`);
+#endif`,0.30);
 sway(grassTuftM,'wgr',`#ifdef USE_INSTANCING
  vec3 wpG=(modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.)).xyz;
  float distG=distance(cameraPosition,wpG);

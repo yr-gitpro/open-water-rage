@@ -443,7 +443,7 @@ export function createNPCManager({
         loR: _findBone(clone, ['rightleg', 'rightshin']),
       };
 
-      // Snapshot bind/rest quaternions
+      // Snapshot bind/rest quaternions (including neutral wrist/hand orientation)
       const baseQ = {};
       for (const [k, bn] of Object.entries(bones)) {
         if (bn) baseQ[k] = bn.quaternion.clone();
@@ -553,6 +553,14 @@ export function createNPCManager({
         phase: Math.random() * 6.283,
         headYaw: 0,
         _pose: { spX: 0.04, spY: 0, hdX: 0.1, aLx: 0.55, aLz: 0.12, fLx: 0.45, aRx: 0.55, aRz: -0.12, fRx: 0.45 },
+        _tgtL: new THREE.Vector3(0.20, 1.08, 0.40),
+        _tgtR: new THREE.Vector3(-0.20, 1.08, 0.40),
+        _curL: new THREE.Vector3(0.20, 1.08, 0.40),
+        _curR: new THREE.Vector3(-0.20, 1.08, 0.40),
+        _holdPitcher: 0,
+        _holdWrench: 0,
+        _holdDrink: 0,
+        _ikReady: false,
         glbAttached: false,
         glbModel: null,
         glbBones: null,
@@ -630,41 +638,40 @@ export function createNPCManager({
         let aRx = 0.55, aRz = -0.12, fRx = 0.45;
 
         // ======================================================================
-        // REAL ROLE-BASED CHOREOGRAPHY (NO RANDOM FLOATING WAVING!)
+        // REAL ROLE-BASED CHOREOGRAPHY WITH LOCAL-SPACE HAND TARGETS & PROP LOCK
         // ======================================================================
+        let holdPitcher = 0, holdWrench = 0, holdDrink = 0;
+        let pitcherTilt = 0, drinkZ = 0.78;
+        let tgtLx = 0.20, tgtLy = 1.08, tgtLz = 0.40;
+        let tgtRx = -0.20, tgtRy = 1.08, tgtRz = 0.40;
+
         if (npc.role === 'cafe') {
           // 11-second authentic Barista Drink-Making Routine!
-          // Phase 1 (0.0-3.8s): Turn to Italian espresso machine & froth milk under chrome steam wand (+ real steam!)
-          // Phase 2 (3.8-7.0s): Turn to counter & tilt pitcher to pour drink into glass!
-          // Phase 3 (7.0-9.2s): Garnish & slide finished drink smoothly forward toward customer stools!
-          // Phase 4 (9.2-11.0s): Look up warmly at customer, wipe counter & prep next cup!
+          // Always transitions smoothly back to natural counter-edge resting hands.
           const cyc = (time + ph * 2.0) % 11.0;
           const wp = npc.workProps;
 
           if (cyc < 3.8) {
             const u = cyc / 3.8;
             const steamF = sin(clamp(u * PI, 0, PI));
-            spY = -0.52 * steamF; // turn right toward espresso machine
-            spX = 0.08 + br;
-            hdY = -0.22 * steamF;
-            hdX = 0.24; // eyes focused on steam wand & pitcher
-            aRx = 0.72 + steamF * 0.28 + sin(time * 8) * 0.04;
-            aRz = -0.18;
-            fRx = 0.65;
-            aLx = 0.68 + steamF * 0.22; // left hand adjusts steam knob!
-            aLz = 0.14;
-            fLx = 0.55;
-            if (wp.pitcher) {
-              wp.pitcher.position.set(-0.26 - steamF * 0.15, 1.07 + steamF * 0.19, 0.78 + steamF * 0.18);
-              wp.pitcher.rotation.set(0, 0, sin(time * 9) * 0.09 * steamF);
-            }
+            spY = 0.14 * steamF; // bring right shoulder forward toward espresso wand
+            spX = 0.12 + br;
+            hdY = -0.18 * steamF;
+            hdX = 0.22;
+            aRx = 0.72 + steamF * 0.20; aRz = -0.12; fRx = 0.55;
+            aLx = 0.62 + steamF * 0.16; aLz = 0.10; fLx = 0.48;
+            // Reach pitcher cleanly under wand within comfortable bent-elbow range
+            tgtRx = -0.32; tgtRy = 1.18 + steamF * 0.06 + sin(time * 9) * 0.012; tgtRz = 0.58 + steamF * 0.10;
+            tgtLx = 0.06;  tgtLy = 1.22 + steamF * 0.04; tgtLz = 0.56 + steamF * 0.08;
+            holdPitcher = clamp(u * 4.0, 0, 1);
+            pitcherTilt = sin(time * 9) * 0.06 * steamF;
+            drinkZ = 0.78;
             if (wp.drinkGrp) {
-              wp.drinkGrp.position.set(0.08, 1.07, 0.78);
+              wp.drinkGrp.position.set(0.08, 1.07, drinkZ);
               wp.liq.scale.y = 0.18;
               wp.foam.visible = false;
               wp.straw.visible = wp.lime.visible = false;
             }
-            // Emit real gentle white milk-steaming puffs from the espresso steam wand!
             if (emitFx && dist < 24 && steamF > 0.45 && Math.random() < dt * 10) {
               const spW = wp.steamPos.clone().applyMatrix4(npc.holder.matrixWorld);
               emitFx(spW.x, spW.y, spW.z, (Math.random() - 0.5) * 0.12, 0.42 + Math.random() * 0.25, (Math.random() - 0.5) * 0.12, 0.65, 0.11, 0.92, 0.94, 0.96, -0.25);
@@ -674,99 +681,109 @@ export function createNPCManager({
             const pour = sin(clamp(u * PI, 0, PI));
             spY = 0.04;
             spX = 0.12 + br;
-            hdY = 0.06;
-            hdX = 0.30; // watching the pour carefully!
-            aRx = 0.76 + pour * 0.22;
-            aRz = -0.06;
-            fRx = 0.58 + pour * 0.25;
-            aLx = 0.62;
-            aLz = 0.06;
-            fLx = 0.48;
-            if (wp.pitcher) {
-              wp.pitcher.position.set(-0.18 + pour * 0.16, 1.07 + pour * 0.23, 0.78 + pour * 0.03);
-              wp.pitcher.rotation.set(0, 0, -pour * 0.88); // tilts neatly into cup!
-            }
+            hdY = 0.04;
+            hdX = 0.28;
+            aRx = 0.74 + pour * 0.18; aRz = -0.06; fRx = 0.54;
+            aLx = 0.58; aLz = 0.06; fLx = 0.46;
+            // Right hand lifts pitcher directly above the glass and tilts cleanly into it
+            tgtRx = -0.06; tgtRy = 1.24 + pour * 0.10; tgtRz = 0.62;
+            tgtLx = 0.16;  tgtLy = 1.11; tgtLz = 0.62;
+            holdPitcher = 1;
+            pitcherTilt = -pour * 0.85;
+            drinkZ = 0.78;
             if (wp.drinkGrp) {
-              wp.drinkGrp.position.set(0.08, 1.07, 0.78);
+              wp.drinkGrp.position.set(0.08, 1.07, drinkZ);
               wp.liq.scale.y = 0.18 + clamp(u * 1.15, 0, 1) * 0.95;
               wp.foam.visible = u > 0.55;
               wp.straw.visible = wp.lime.visible = u > 0.82;
             }
           } else if (cyc < 9.2) {
             const u = (cyc - 7.0) / 2.2;
-            const slide = clamp(u * 1.35, 0, 1);
+            const slide = clamp((u - 0.18) * 1.35, 0, 1);
             const sm = slide * slide * (3 - 2 * slide);
-            spY = 0.05;
-            spX = 0.10 + sin(u * PI) * 0.08;
-            hdY = nearPlayer ? playerRelYaw * 0.75 : 0.04;
-            hdX = nearPlayer ? 0.04 : 0.18;
-            // Smooth forward serve slide along terrazzo counter!
-            aRx = 0.45; aRz = -0.15; fRx = 0.35;
-            aLx = 0.68 + sin(u * PI) * 0.30; aLz = 0.04; fLx = 0.32;
-            if (wp.pitcher) {
-              wp.pitcher.position.set(-0.28, 1.07, 0.74);
-              wp.pitcher.rotation.set(0, 0, 0);
-            }
+            spY = 0.04;
+            spX = 0.09 + sin(u * PI) * 0.05;
+            hdY = nearPlayer ? playerRelYaw * 0.72 : 0.04;
+            hdX = nearPlayer ? 0.04 : 0.16;
+            aRx = 0.34; aRz = -0.06; fRx = 0.32;
+            aLx = 0.56 + sin(u * PI) * 0.16; aLz = 0.04; fLx = 0.34;
+            // Release pitcher solidly onto counter first, then rest right hand while left slides the drink!
+            holdPitcher = clamp(1 - u * 3.4, 0, 1);
+            pitcherTilt = 0;
+            tgtRx = holdPitcher > 0.15 ? -0.26 : -0.20;
+            tgtRy = holdPitcher > 0.15 ? 1.13 : 1.08;
+            tgtRz = holdPitcher > 0.15 ? 0.64 : 0.40;
+            drinkZ = 0.78 + sm * 0.30;
+            tgtLx = 0.08; tgtLy = 1.14; tgtLz = min(0.76, drinkZ - 0.08);
+            holdDrink = u < 0.85 ? 1 : 0;
             if (wp.drinkGrp) {
-              wp.drinkGrp.position.set(0.08, 1.07, 0.78 + sm * 0.36); // slides forward toward customer!
+              wp.drinkGrp.position.set(0.08, 1.07, drinkZ);
               wp.liq.scale.y = 1.12;
               wp.foam.visible = wp.straw.visible = wp.lime.visible = true;
             }
           } else {
+            // Task finished: calm relaxed counter-ready posture with hands resting naturally near waist/counter!
             const u = (cyc - 9.2) / 1.8;
-            spY = sin(u * PI) * 0.08;
-            spX = 0.05 + br;
-            hdY = nearPlayer ? playerRelYaw * 0.88 : sin(time * 0.8 + ph) * 0.22;
-            hdX = nearPlayer ? -0.02 + sin(u * PI) * 0.06 : 0.06; // friendly subtle nod!
-            aRx = 0.42 + sin(u * PI * 2) * 0.08; aRz = -0.14; fRx = 0.38;
-            aLx = 0.44 + cos(u * PI * 2) * 0.06; aLz = 0.14; fLx = 0.38;
-            if (wp.pitcher) {
-              wp.pitcher.position.set(-0.28, 1.07, 0.74);
-              wp.pitcher.rotation.set(0, 0, 0);
-            }
+            spY = sin(u * PI) * 0.05;
+            spX = 0.04 + br;
+            hdY = nearPlayer ? playerRelYaw * 0.85 : sin(time * 0.8 + ph) * 0.20;
+            hdX = nearPlayer ? -0.02 + sin(u * PI) * 0.05 : 0.06;
+            aRx = 0.30; aRz = -0.05; fRx = 0.32;
+            aLx = 0.30; aLz = 0.05;  fLx = 0.32;
+            holdPitcher = 0; holdDrink = 0; pitcherTilt = 0;
+            tgtLx = 0.20; tgtLy = 1.08; tgtLz = 0.40;
+            tgtRx = -0.20; tgtRy = 1.08; tgtRz = 0.40;
             if (wp.drinkGrp) {
-              wp.drinkGrp.position.set(0.08, 1.07, 1.14);
+              wp.drinkGrp.position.set(0.08, 1.07, 1.08);
               wp.liq.scale.y = 1.12;
               wp.foam.visible = wp.straw.visible = wp.lime.visible = true;
             }
           }
         } else if (npc.role === 'boatyard' || npc.role === 'bike') {
-          // Mechanic ("Sal"): actively turning wrench on brass engine assembly on the Boatyard counter!
+          // Mechanic ("Sal"): grips wrench solidly on brass engine part, pauses cleanly with hands at rest!
           const turn = sin(time * 3.4 + ph);
-          const pauseCheck = sin(time * 0.55 + ph) > 0.55;
-          spX = (pauseCheck ? 0.04 : 0.14) + br;
-          spY = pauseCheck && nearPlayer ? playerRelYaw * 0.25 : sin(time * 0.9 + ph) * 0.06;
-          hdY = nearPlayer ? playerRelYaw * 0.82 : sin(time * 0.7 + ph) * 0.18;
-          hdX = nearPlayer && pauseCheck ? -0.02 : 0.26;
-          aRx = pauseCheck ? 0.45 : 0.74 + turn * 0.10;
-          aRz = -0.10 + turn * 0.08;
-          fRx = 0.62;
-          aLx = 0.66; aLz = 0.12; fLx = 0.52;
-          if (npc.workProps.wrench) {
-            npc.workProps.wrench.position.set(-0.04 + turn * 0.03, 1.19, 0.72);
-            npc.workProps.wrench.rotation.set(PI * 0.42, turn * 0.55, 0.25);
+          const pauseCheck = sin(time * 0.55 + ph) > 0.52;
+          spX = (pauseCheck ? 0.04 : 0.12) + br;
+          spY = pauseCheck && nearPlayer ? playerRelYaw * 0.22 : 0.06;
+          hdY = nearPlayer ? playerRelYaw * 0.80 : sin(time * 0.7 + ph) * 0.16;
+          hdX = nearPlayer && pauseCheck ? -0.02 : 0.24;
+          if (pauseCheck) {
+            aRx = 0.30; aRz = -0.05; fRx = 0.32;
+            aLx = 0.30; aLz = 0.05;  fLx = 0.32;
+            holdWrench = 0;
+            tgtLx = 0.20; tgtLy = 1.09; tgtLz = 0.40;
+            tgtRx = -0.20; tgtRy = 1.09; tgtRz = 0.40;
+          } else {
+            aRx = 0.68 + turn * 0.06; aRz = -0.08; fRx = 0.52;
+            aLx = 0.62; aLz = 0.08; fLx = 0.48;
+            holdWrench = 1;
+            tgtRx = -0.05 + turn * 0.06; tgtRy = 1.22 + cos(time * 3.4 + ph) * 0.025; tgtRz = 0.58;
+            tgtLx = 0.14; tgtLy = 1.15; tgtLz = 0.62;
           }
           if (npc.workProps.part) {
             npc.workProps.part.rotation.y += dt * (pauseCheck ? 0 : 0.35);
           }
         } else {
-          // Pier Fisherman ("Gus"): steady coastal stance, cranking reel + occasional rod tip jig!
-          const jig = Math.pow(max(0, sin(time * 0.52 + ph)), 10) * 0.26;
-          spX = 0.06 + br;
+          // Pier Fisherman ("Gus"): right hand firmly grips rod handle, left cranks spinning reel smoothly!
+          const jig = Math.pow(max(0, sin(time * 0.52 + ph)), 10) * 0.22;
+          const crank = time * 3.2 + ph;
+          spX = 0.05 + br;
           spY = sin(time * 0.45 + ph) * 0.04;
-          hdY = nearPlayer ? playerRelYaw * 0.78 : sin(time * 0.42 + ph) * 0.30;
+          hdY = nearPlayer ? playerRelYaw * 0.78 : sin(time * 0.42 + ph) * 0.28;
           hdX = -0.04 + sin(time * 0.7 + ph) * 0.04;
-          aRx = 0.62 + jig; aRz = -0.08; fRx = 0.55;
-          aLx = 0.58 + sin(time * 3.2 + ph) * 0.08; aLz = 0.10 + cos(time * 3.2 + ph) * 0.06; fLx = 0.60;
+          aRx = 0.52 + jig; aRz = -0.06; fRx = 0.52;
+          aLx = 0.50; aLz = 0.06; fLx = 0.54;
+          tgtRx = -0.16; tgtRy = 1.06 + jig * 0.18; tgtRz = 0.38;
+          tgtLx = 0.04;  tgtLy = 1.12 + sin(crank) * 0.045; tgtLz = 0.48 + cos(crank) * 0.045;
           if (npc.workProps.rodGrp) {
-            npc.workProps.rodGrp.rotation.x = -jig * 0.75 + sin(time * 1.4 + ph) * 0.03;
+            npc.workProps.rodGrp.rotation.x = -jig * 0.72 + sin(time * 1.4 + ph) * 0.025;
           }
         }
 
         npc.headYaw += (hdY - npc.headYaw) * min(1, dt * 5.0);
-        // Smoothly damp arm & torso pose targets so barista/mechanic phase transitions never snap!
+        // Smoothly damp arm/torso pose & local-space hand targets (zero snaps between phases!)
         const pS = npc._pose;
-        const pK = min(1, dt * 6.8);
+        const pK = min(1, dt * 6.5);
         pS.spX += (spX - pS.spX) * pK;
         pS.spY += (spY - pS.spY) * pK;
         pS.hdX += (hdX - pS.hdX) * pK;
@@ -777,69 +794,81 @@ export function createNPCManager({
         pS.aRz += (aRz - pS.aRz) * pK;
         pS.fRx += (fRx - pS.fRx) * pK;
 
+        npc._tgtL.set(tgtLx, tgtLy, tgtLz);
+        npc._tgtR.set(tgtRx, tgtRy, tgtRz);
+        npc._curL.lerp(npc._tgtL, min(1, dt * 7.0));
+        npc._curR.lerp(npc._tgtR, min(1, dt * 7.0));
+        npc._holdPitcher += (holdPitcher - npc._holdPitcher) * min(1, dt * 8.0);
+        npc._holdWrench += (holdWrench - npc._holdWrench) * min(1, dt * 8.0);
+        npc._holdDrink += (holdDrink - npc._holdDrink) * min(1, dt * 8.0);
+
         if (npc.glbAttached && npc.glbBones && npc.glbBaseQ) {
           const b = npc.glbBones, q0 = npc.glbBaseQ;
-          // Subtle standing weight-shift hip sway & knee micro-flex (prevents stiff mannequin legs)
-          const wShift = sin(time * 0.78 + ph) * 0.032;
-          const kneeF = 0.035 + max(0, sin(time * 0.78 + ph)) * 0.03;
-          const kneeR = 0.035 + max(0, -sin(time * 0.78 + ph)) * 0.03;
-          applyBoneRot(b, q0, 'hips', 0, wShift * 0.65, wShift);
-          applyBoneRot(b, q0, 'upL', -kneeF * 0.6, 0, -wShift * 0.5);
+          const wShift = sin(time * 0.78 + ph) * 0.026;
+          const kneeF = 0.03 + max(0, sin(time * 0.78 + ph)) * 0.025;
+          const kneeR = 0.03 + max(0, -sin(time * 0.78 + ph)) * 0.025;
+          applyBoneRot(b, q0, 'hips', 0, wShift * 0.55, wShift);
+          applyBoneRot(b, q0, 'upL', -kneeF * 0.6, 0, -wShift * 0.45);
           applyBoneRot(b, q0, 'loL', kneeF, 0, 0);
-          applyBoneRot(b, q0, 'upR', -kneeR * 0.6, 0, -wShift * 0.5);
+          applyBoneRot(b, q0, 'upR', -kneeR * 0.6, 0, -wShift * 0.45);
           applyBoneRot(b, q0, 'loR', kneeR, 0, 0);
-          applyBoneRot(b, q0, 'sp', pS.spX, pS.spY, sin(time * 0.85 + ph) * 0.02 - wShift * 0.45);
+          applyBoneRot(b, q0, 'sp', pS.spX, pS.spY, sin(time * 0.85 + ph) * 0.016 - wShift * 0.4);
           applyBoneRot(b, q0, 'hd', pS.hdX, npc.headYaw, 0);
-          // RPM A-pose arm lowering + natural forward working reach!
-          applyBoneRot(b, q0, 'armL', -pS.aLx, 0, -0.58 + pS.aLz);
-          applyBoneRot(b, q0, 'foreL', -pS.fLx, 0, 0);
-          applyBoneRot(b, q0, 'armR', -pS.aRx, 0, 0.58 + pS.aRz);
-          applyBoneRot(b, q0, 'foreR', -pS.fRx, 0, 0);
+          // Reset arms & wrists cleanly to bind rest before always-on world-space 2-bone IK!
+          if (b.armL && q0.armL) b.armL.quaternion.copy(q0.armL);
+          if (b.foreL && q0.foreL) b.foreL.quaternion.copy(q0.foreL);
+          if (b.handL && q0.handL) b.handL.quaternion.copy(q0.handL);
+          if (b.armR && q0.armR) b.armR.quaternion.copy(q0.armR);
+          if (b.foreR && q0.foreR) b.foreR.quaternion.copy(q0.foreR);
+          if (b.handR && q0.handR) b.handR.quaternion.copy(q0.handR);
 
-          // Lightweight 2-bone arm IK onto live workstation props when player is close (< 24 m)
-          if (dist < 24 && b.handR && b.handL) {
+          if (b.handR && b.handL && (!npc._ikReady || dist < 34)) {
+            npc._ikReady = true;
             npc.holder.updateMatrixWorld(true);
             npc.holder.getWorldQuaternion(_invQ);
             _ikFwd.set(0, 0, 1).applyQuaternion(_invQ);
             _ikLf.set(1, 0, 0).applyQuaternion(_invQ);
+
+            // Convert damped local-space targets into world space (100% GLB-axis independent!)
+            _ikTgt.copy(npc._curL).applyMatrix4(npc.holder.matrixWorld);
+            _ikD.set(_ikLf.x * 0.42 - _ikFwd.x * 0.35, -0.82, _ikLf.z * 0.42 - _ikFwd.z * 0.35);
+            _ikArm(b.armL, b.foreL, b.handL, _ikTgt, _ikD);
+
+            _ikTgt.copy(npc._curR).applyMatrix4(npc.holder.matrixWorld);
+            _ikD.set(-_ikLf.x * 0.42 - _ikFwd.x * 0.35, -0.82, -_ikLf.z * 0.42 - _ikFwd.z * 0.35);
+            _ikArm(b.armR, b.foreR, b.handR, _ikTgt, _ikD);
+
+            // Lock held props DIRECTLY onto live handR palm (zero air gap when holding!)
             const wp = npc.workProps;
-            if (npc.role === 'cafe') {
-              const cyc = (time + ph * 2.0) % 11.0;
-              if (cyc < 7.0 && wp.pitcher) {
-                wp.pitcher.getWorldPosition(_ikTgt);
-                _ikTgt.y += 0.05;
-                b.handR.getWorldPosition(_ikA);
-                _ikTgt.lerp(_ikA, 0.30);
-                _ikD.set(-_ikLf.x * 0.65 - _ikFwd.x * 0.35, -0.55, -_ikLf.z * 0.65 - _ikFwd.z * 0.35);
-                _ikArm(b.armR, b.foreR, b.handR, _ikTgt, _ikD);
-              } else if (cyc >= 7.0 && cyc < 9.2 && wp.drinkGrp) {
-                wp.drinkGrp.getWorldPosition(_ikTgt);
-                _ikTgt.y += 0.07;
-                b.handL.getWorldPosition(_ikA);
-                _ikTgt.lerp(_ikA, 0.35);
-                _ikD.set(_ikLf.x * 0.65 - _ikFwd.x * 0.35, -0.55, _ikLf.z * 0.65 - _ikFwd.z * 0.35);
-                _ikArm(b.armL, b.foreL, b.handL, _ikTgt, _ikD);
-              }
+            b.handR.getWorldPosition(_ikG);
+            npc.holder.worldToLocal(_ikG);
+            if (npc.role === 'cafe' && wp.pitcher) {
+              const hp = npc._holdPitcher;
+              wp.pitcher.position.set(
+                -0.28 + (_ikG.x - 0.01 - (-0.28)) * hp,
+                1.07 + (_ikG.y - 0.06 - 1.07) * hp,
+                0.74 + (_ikG.z + 0.05 - 0.74) * hp
+              );
+              wp.pitcher.rotation.set(0, 0, pitcherTilt * hp);
             } else if ((npc.role === 'boatyard' || npc.role === 'bike') && wp.wrench) {
-              wp.wrench.getWorldPosition(_ikTgt);
-              b.handR.getWorldPosition(_ikA);
-              _ikTgt.lerp(_ikA, 0.28);
-              _ikD.set(-_ikLf.x * 0.62 - _ikFwd.x * 0.35, -0.58, -_ikLf.z * 0.62 - _ikFwd.z * 0.35);
-              _ikArm(b.armR, b.foreR, b.handR, _ikTgt, _ikD);
+              const hw = npc._holdWrench;
+              const turn = sin(time * 3.4 + ph);
+              wp.wrench.position.set(
+                -0.14 + (_ikG.x - (-0.14)) * hw,
+                1.12 + (_ikG.y - 0.02 - 1.12) * hw,
+                0.70 + (_ikG.z + 0.05 - 0.70) * hw
+              );
+              wp.wrench.rotation.set(PI * 0.42 + (1 - hw) * 1.15, turn * 0.45 * hw, 0.22 * hw);
             } else if (npc.role === 'pier' && wp.rodGrp) {
-              wp.rodGrp.getWorldPosition(_ikTgt);
-              b.handR.getWorldPosition(_ikA);
-              _ikTgt.lerp(_ikA, 0.32);
-              _ikD.set(-_ikLf.x * 0.60 - _ikFwd.x * 0.35, -0.60, -_ikLf.z * 0.60 - _ikFwd.z * 0.35);
-              _ikArm(b.armR, b.foreR, b.handR, _ikTgt, _ikD);
+              wp.rodGrp.position.set(_ikG.x, _ikG.y - 0.02, _ikG.z + 0.02);
             }
           }
         } else {
           const ch = npc.fallback;
-          ch.spineGrp.rotation.set(pS.spX, pS.spY, sin(time * 0.85 + ph) * 0.02);
+          ch.spineGrp.rotation.set(pS.spX, pS.spY, sin(time * 0.85 + ph) * 0.016);
           ch.hd.rotation.set(pS.hdX, npc.headYaw, 0);
-          ch.armL.rotation.set(-pS.aLx * 0.75, 0, pS.aLz);
-          ch.armR.rotation.set(-pS.aRx * 0.75, 0, pS.aRz);
+          ch.armL.rotation.set(-pS.aLx * 0.70, 0, pS.aLz * 0.45);
+          ch.armR.rotation.set(-pS.aRx * 0.70, 0, pS.aRz * 0.45);
           ch.root.position.y = br * 0.45;
         }
       }
