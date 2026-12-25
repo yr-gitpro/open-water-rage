@@ -4,8 +4,18 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
+## 2026-12-25 — Keep multiplayer room signaling & heartbeat alive across tab switches/pauses (PR #17)
+- **Branch:** `fix/mp-signaling-reconnect-heartbeat` (auto-merged to `main`)
+- **What changed:**
+  - `src/engine/multiplayer.js`:
+    - Added automatic **`peer.on('disconnected') → peer.reconnect()`** recovery so `0.peerjs.com` idle/network drops never leave a host's room visibly "open" while rejecting new joiners.
+    - Moved RTT `ping` + stale-peer watchdog out of `requestAnimationFrame` into a `2.5 s` **`setInterval`** heartbeat (cleared cleanly on `leave`) and raised stale timeout from **`8.5 s → 18 s`** so paused or backgrounded Host tabs never get falsely kicked or look dead.
+    - Raised join timeout `14 s → 20 s`, added a `1.5 s` grace recheck on transient `iceConnectionState === 'failed'`, and showed `'Negotiating P2P with <CODE>…'` while ICE checks candidates.
+- **Why:** Fixes players seeing `"closed or NAT blocked"` even while the host remained in the game with the room open (caused by background-tab `requestAnimationFrame` throttling tripping the `8.5 s` watchdog, or `0.peerjs.com` dropping the host's idle signaling WebSocket without auto-reconnecting).
+
 ## 2026-12-25 — Wider sand damage visibility (43 m) & wind-scaled footprint fade (PR #16)
-- **Branch:** `fix/sand-draw-distance-wind-footprints` (auto-merged to `main`)
+- **Commit:** `a07744b` (merged from `fix/sand-draw-distance-wind-footprints`)
+- **Branch:** `main`
 - **What changed:**
   - `src/game/openWater.js`:
     - Expanded `sandMesh` cell size `DC` `0.13 → 0.24` (same `181×181` vertex count, **zero extra GPU vertices/draw calls**), widening visible sand damage from `23.4 m` to **`43.2 m × 43.2 m`** (`±21.6 m` radius, full 100% strength out to **`19.4 m`** via `av * 10`, scrolling less often at `9.5 m`). Widened longitudinal boat scar length (`hl` `0.58 → 0.74`) and footprint dimple radius (`0.24, 0.30`) so troughs and prints stay smooth across the wider grid.

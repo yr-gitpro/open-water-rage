@@ -105,8 +105,7 @@ export function createMultiplayerManager({
   let myName = 'Captain';
   let myColorIdx = 0;
   let sendAcc = 0;
-  let pingAcc = 0;
-  let watchdogAcc = 0;
+  let pingTimer = null;
   let connecting = false;
   let active = false;
   let lastWorld = null;
@@ -268,6 +267,29 @@ export function createMultiplayerManager({
     }
     if (isHost) broadcastPeerList();
     notifyPeers();
+  }
+
+  function startHeartbeat() {
+    if (pingTimer) return;
+    // Runs outside requestAnimationFrame so paused or backgrounded Host tabs NEVER drop guests!
+    pingTimer = setInterval(() => {
+      if (!active) return;
+      const nowS = performance.now() * 0.001;
+      broadcastCtrl({ type: 'ping', t: performance.now() });
+      for (const [id, p] of [...peers.entries()]) {
+        if (nowS - p.lastSeen > 18.0) {
+          removePeer(id, 'timeout');
+          if (!active) return;
+        }
+      }
+      // Keep Host signaling socket alive on 0.peerjs.com so new guests can always find the room
+      if (peer && peer.disconnected && !peer.destroyed) {
+        try { peer.reconnect(); } catch (_) {}
+      }
+    }, 2500);
+  }
+  function stopHeartbeat() {
+    if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
   }
 
   function onUnload() {
@@ -442,16 +464,16 @@ export function createMultiplayerManager({
 
       const timeout = setTimeout(() => {
         fail(isHost ? 'Signaling timed out. Try again.' : `Could not reach ${code} (host closed or NAT blocked).`);
-      }, 14000);
+      }, 20000);
 
       peer.on('open', (id) => {
         myId = id;
         sendAcc = 0;
-        pingAcc = 0;
         if (isHost) {
           // Host room is live as soon as signaling registers the room code ID
           active = true;
           bindUnload(true);
+          startHeartbeat();
           clearTimeout(timeout);
           status('Share code or invite link.');
           notifyPeers();
@@ -472,8 +494,15 @@ export function createMultiplayerManager({
           const pc = hostConn.peerConnection;
           if (pc) {
             pc.addEventListener('iceconnectionstatechange', () => {
-              if (!settled && pc.iceConnectionState === 'failed') {
-                fail('Direct P2P blocked by NAT/firewall.');
+              const st = pc.iceConnectionState;
+              if (!settled && st === 'checking') status(`Negotiating P2P with ${code}…`);
+              else if (!settled && st === 'failed') {
+                // Brief grace window so transient ICE restarts don't trigger a false NAT error
+                setTimeout(() => {
+                  if (!settled && pc.iceConnectionState === 'failed') {
+                    fail('Direct P2P blocked by NAT/firewall.');
+                  }
+                }, 1500);
               }
             });
           }
@@ -481,6 +510,7 @@ export function createMultiplayerManager({
             if (settled) return;
             active = true;
             bindUnload(true);
+            startHeartbeat();
             clearTimeout(timeout);
             status('');
             notifyPeers();
@@ -500,15 +530,23 @@ export function createMultiplayerManager({
         bindConnection(conn, false);
       });
 
+      peer.on('disconnected', () => {
+        // Reconnect signaling automatically if the idle WebSocket drops while room is open
+        if (active && peer && !peer.destroyed) {
+          console.info('[MP] signaling disconnected, reconnecting…');
+          try { peer.reconnect(); } catch (_) {}
+        }
+      });
+
       peer.on('error', (err) => {
         const type = err && err.type ? err.type : '';
         console.warn('[MP] peer error:', type, err);
         let msg = 'Connection error. Try again.';
         if (type === 'unavailable-id') msg = 'Room code in use — try hosting again.';
         else if (type === 'peer-unavailable') msg = `Room ${code} not found — keep host tab open.`;
-        else if (type === 'network' || type === 'disconnected') msg = 'Network signal lost.';
+        else if (type === 'network' || type === 'disconnected') msg = 'Network signal lost — reconnecting…';
         if (!settled) fail(msg);
-        else status(msg);
+        else if (type !== 'network' && type !== 'disconnected') status(msg);
       });
     });
   }
@@ -521,6 +559,7 @@ export function createMultiplayerManager({
     if (!skipBye && active && oldEntries.length > 0) {
       for (const p of oldEntries) sendCtrl(p, { type: 'bye', name: oldName, host: wasHost });
     }
+    stopHeartbeat();
     bindUnload(false);
     connecting = false;
     active = false;
@@ -618,24 +657,7 @@ export function createMultiplayerManager({
       }
     }
 
-    // 2) Low-frequency RTT probe + stale-peer watchdog (catches tab crashes/dropped Wi-Fi cleanly!)
-    pingAcc += dt;
-    if (pingAcc >= PING_INTERVAL) {
-      pingAcc = 0;
-      broadcastCtrl({ type: 'ping', t: performance.now() });
-    }
-    watchdogAcc += dt;
-    if (watchdogAcc >= 1.0) {
-      watchdogAcc = 0;
-      for (const [id, p] of [...peers.entries()]) {
-        if (nowS - p.lastSeen > 8.5) {
-          removePeer(id, 'timeout');
-          if (!active) return;
-        }
-      }
-    }
-
-    // 3) Interpolate / bounded-extrapolate every remote peer from ring buffer (zero GC!)
+    // 2) Interpolation / bounded-extrapolate every remote peer from ring buffer (heartbeat runs in setInterval!)
     for (const p of peers.values()) {
       if (!p.hasData || p.count === 0) { p.validOut = false; continue; }
       const interpDelay = clamp(0.075 + p.jitter * 1.6, 0.075, 0.16);
