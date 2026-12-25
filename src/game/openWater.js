@@ -1832,18 +1832,18 @@ function _drinkSipPose(m,drink,anchor,rootObj,yaw,sit,s,mouthLocal){
  _reach(m,'right',target,lf.clone().multiplyScalar(-.62).addScaledVector(up,-.75).addScaledVector(fw,-.18),F,N,.34,rootObj);
  b.handR.getWorldPosition(anchor.position).add(grip).sub(mid);}
 /* 2-bone analytical leg IK + realistic flat/ankling foot alignment for bicycle pedaling & one-foot ground resting! */
-function _ikLeg(m,side,target,kneePole,footFwd,footPitch=0){
+function _ikLeg(m,side,target,kneePole,footFwd,footPitch=0,rootObj=walker){
  const L=side==='left',b=m.bones,up=L?b.upL:b.upR,lo=L?b.loL:b.loR,ft=L?b.ftL:b.ftR,toe=L?b.toeL:b.toeR;
  if(!up||!lo||!ft||!m.standBones)return;
  for(const o of[up,lo,ft]){const i=m.standBones.indexOf(o);if(i>=0)o.quaternion.copy(m.standQuats[i]);}
- walker.updateMatrixWorld(true);
+ rootObj.updateMatrixWorld(true);
  _ikArm(up,lo,ft,target,kneePole);
  if(toe){
   const upV=V3(0,1,0);
   const fAim=footFwd.clone().normalize().addScaledVector(upV,sin(footPitch)).normalize();
   _aimBone(ft,toe,fAim);
  }
- walker.updateMatrixWorld(true);}
+ rootObj.updateMatrixWorld(true);}
 /* Scratch vectors for zero-GC bicycle IK & ballistic physics */
 const _bkTmp=V3(0,0,0),_bkArcW=V3(0,0,0),_bkStandR=V3(0,0,0),_bkRightTgt=V3(0,0,0),_bkHandL=V3(0,0,0),_bkHandR=V3(0,0,0);
 /* Complete real-life cyclist biomechanics (saddle seating, pedaling, standing climb, coasting, braking, 1-foot rest & leg-swing mount/dismount!) */
@@ -5635,7 +5635,7 @@ function upgradeRemoteRigToGLB(rig){
   const mb=men[0].bones;
   boneWrap={
    isGLB:true,g:glbHolder,standBones:sb,standQuats:men[0].standQuats,standParentInv:men[0].standParentInv,
-   standRawPos:remoteCapTpl.basePos,tHipsRestLocal:men[0].tHipsRestLocal||null,
+   standRawPos:remoteCapTpl.basePos,tHipsRestLocal:men[0].tHipsRestLocal||null,soleH:men[0].soleH||.105,
    bones:{
     raw:model,hips:mb.hips?byName(mb.hips.name):null,
     sp0:mb.sp0?byName(mb.sp0.name):null,sp1:mb.sp1?byName(mb.sp1.name):null,sp2:mb.sp2?byName(mb.sp2.name):null,sp:mb.sp?byName(mb.sp.name):null,
@@ -5643,6 +5643,7 @@ function upgradeRemoteRigToGLB(rig){
     upL:mb.upL?byName(mb.upL.name):null,upR:mb.upR?byName(mb.upR.name):null,
     loL:mb.loL?byName(mb.loL.name):null,loR:mb.loR?byName(mb.loR.name):null,
     ftL:mb.ftL?byName(mb.ftL.name):null,ftR:mb.ftR?byName(mb.ftR.name):null,
+    toeL:mb.toeL?byName(mb.toeL.name):null,toeR:mb.toeR?byName(mb.toeR.name):null,
     armL:mb.armL?byName(mb.armL.name):null,armR:mb.armR?byName(mb.armR.name):null,
     foreL:mb.foreL?byName(mb.foreL.name):null,foreR:mb.foreR?byName(mb.foreR.name):null,
     handL:mb.handL?byName(mb.handL.name):null,handR:mb.handR?byName(mb.handR.name):null,
@@ -5675,7 +5676,7 @@ function createRemoteRig(name,colorIdx){
  cap.add(fallbackG);
  scene.add(cap);
  const tag=makeNameSprite(name,colHex);tag.visible=false;scene.add(tag);
- const rig={boat:bt,cap,fallbackG,armL,armR,legL,legR,glb:null,mixer:null,acts:null,bikeRig:null,ownedMats:null,isGLB:false,wIdle:1,wWalk:0,wRun:0,wheelRot:0,tag,colorIdx,colHex,phase:0,name,bumpCd:0};
+ const rig={boat:bt,cap,fallbackG,armL,armR,legL,legR,glb:null,mixer:null,acts:null,bikeRig:null,ownedMats:null,isGLB:false,wIdle:1,wWalk:0,wRun:0,wheelRot:0,crankAng:0,bPitch:0,trkInit:false,rTrkX:0,rTrkZ:0,fTrkX:0,fTrkZ:0,fpInit:false,fpX:0,fpZ:0,fpSide:1,bTrkInit:false,bTrkX:0,bTrkZ:0,bOffSandT:0,tag,colorIdx,colHex,phase:0,name,bumpCd:0};
  if(remoteCapTpl)upgradeRemoteRigToGLB(rig);
  return rig;}
 function disposeRemoteRig(rig){
@@ -5759,6 +5760,35 @@ function board(){
   rows.push(`${String(p.name).replace(/[<>&]/g,'').slice(0,10)} ${o.gate}/6${rf?' · '+rf.toFixed(1)+'s':''}`);
  }
  return`<div class="st_h"><span class="led"></span>RACE · ${t.toFixed(1)}S</div>`+rows.join('<br>');}
+function findRemoteIsle(x,z){
+ if(footIsle&&hypot(x-footIsle.x,z-footIsle.z)<footIsle.r+32)return footIsle;
+ for(const o of near)if(hypot(x-o.x,z-o.z)<o.r+32)return o;
+ return null;}
+function stampRemoteBikeWheel(o,wx,wz,prevX,prevZ,isRear,sp,fx,fz,def){
+ const dist=hypot(wx-prevX,wz-prevZ);
+ if(dist>3.5)return[wx,wz];
+ if(dist<.20)return[prevX,prevZ];
+ const wyW=wave(wx,wz),gyW=footGround(o,wx,wz),wdW=max(0,wyW-gyW);
+ const stW=footSurfType(o,wx,wz,wdW);
+ if(stW==='sand'||stW==='wetSand'){
+  const segYaw=atan2(wx-prevX,wz-prevZ),isWet=stW==='wetSand';
+  const tW=def.tireW*3.0,style=def.knobby?1:0;
+  const eps=.25,gX=(footGround(o,wx+eps,wz)-footGround(o,wx-eps,wz))/(2*eps),gZ=(footGround(o,wx,wz+eps)-footGround(o,wx,wz-eps))/(2*eps);
+  const syW=sandSurfaceY(o,wx,wz);
+  tireTracks.stamp((wx+prevX)*.5,syW,(wz+prevZ)*.5,segYaw,tW,dist*1.32,isWet,style,-gX,1,-gZ);
+  press(wx,wz,segYaw,def.knobby?.14:.09,.18,(isWet?.024:.038)*(def.knobby?1.25:1.0),false);
+  if(isRear&&sp>1.4&&typeof sandGrain==='function'){
+   const cnt=min(4,round(sp*.45));
+   for(let k=0;k<cnt;k++){
+    const sSpd=sp*(.26+random()*.24);
+    sandGrain(wx+(random()-.5)*.08,syW+.04,wz+(random()-.5)*.08,-fx*sSpd+(random()-.5)*.7,.5+random()*.6,-fz*sSpd+(random()-.5)*.7,syW-.02,.024+random()*.018);
+   }
+  }
+ }else if(stW==='water'&&wdW>.03&&sp>1.0&&typeof addWaterRipple==='function'){
+  addWaterRipple(wx,wz,.6+min(.5,sp*.07));
+ }
+ return[wx,wz];}
+const _rmtFwd=V3(0,0,1),_rmtLeft=V3(1,0,0),_rmtUp=V3(0,1,0),_rmtTmp=V3(0,0,0),_rmtKneeR=V3(0,0,0),_rmtKneeL=V3(0,0,0),_rmtPalm=V3(0,-1,0),_rmtElbL=V3(0,0,0),_rmtElbR=V3(0,0,0);
 function netTick(dt){
  if(!mpNet.isActive())return;
  if(MP.hold){const left=(MP.t0-performance.now())/1000;S.x=lane();S.z=0;S.vx=S.vz=0;S.h=0;
@@ -5790,6 +5820,35 @@ function netTick(dt){
   bt.visible=true;
   const dBoat=hypot(q.bx-refX,q.bz-refZ),bSpd=hypot(q.bvx,q.bvz);
   if(dBoat<160&&bSpd>5)for(let i=0;i<3;i++)spray(q.bx-fx*3.5+random()-.5,w+.1,q.bz-fz*3.5+random()-.5,q.bvx*.4+random()*2-1,1+random()*2.6,q.bvz*.4+random()*2-1,.35+random()*.35,.1+random()*.15);
+  /* Remote friend boat sand furrow & berm spray (exact same boatScars + swash erosion as local boat!) */
+  const rsb=dBoat<60?sandAt(q.bx,q.bz):null,rbOn=!!rsb&&q.bAlt<1.2;
+  if(!rbOn){rig.bOffSandT+=dt;if(rig.bOffSandT>.35)rig.bTrkInit=false;}
+  else{
+   rig.bOffSandT=0;
+   if(!rig.bTrkInit){rig.bTrkX=q.bx;rig.bTrkZ=q.bz;rig.bTrkInit=true;}
+   else if(bSpd>.18){
+    const dB=hypot(q.bx-rig.bTrkX,q.bz-rig.bTrkZ);
+    if(dB>4.5){rig.bTrkX=q.bx;rig.bTrkZ=q.bz;}
+    else if(dB>=.28){
+     const nB=Math.ceil(dB/.28),wetB=rsb.y<.45;
+     const impB=clamp(Math.sqrt(max(0,bSpd-.05)/14),.16,1);
+     const depB=(wetB?.088:.106)*(.26+.74*impB),hwB=1.05+.27*impB,bmB=.48+.64*impB;
+     for(let k=1;k<=nB;k++){
+      const px=rig.bTrkX+(q.bx-rig.bTrkX)*k/nB,pz=rig.bTrkZ+(q.bz-rig.bTrkZ)*k/nB;
+      press(px,pz,q.bh,hwB,.74,depB,true,false,bmB);
+      const sc={x:px,z:pz,h:q.bh,d:depB,hw:hwB,bm:bmB,wash:0};
+      if(boatScars.length<MAX_SCARS)boatScars.push(sc);
+      else{boatScars[scarPtr]=sc;scarPtr=(scarPtr+1)%MAX_SCARS;}
+     }
+     for(let gg=0;gg<min(16,max(3,round(dB*(10+20*impB))));gg++){
+      const sdG=(gg%2?1:-1)*(1.02+random()*.38),alongG=(random()-.5)*1.4;
+      const gx=q.bx+fx*alongG+fz*sdG,gz=q.bz+fz*alongG-fx*sdG,gy=sandSurfaceY(rsb.o,gx,gz);
+      sandGrain(gx,gy+.025,gz,fz*(sdG>0?1:-1)*(.28+.65*impB)+fx*(random()-.5)*.4,.24+.55*impB,-fx*(sdG>0?1:-1)*(.28+.65*impB)+fz*(random()-.5)*.4,gy-.01,.018+random()*.016);
+     }
+     rig.bTrkX=q.bx;rig.bTrkZ=q.bz;
+    }
+   }
+  }
   /* Real 3-disc hull capsule boat-to-boat physics: bow/broadside/stern deflection, momentum exchange, roll, spray & synced remote bump! */
   if(rig.bumpCd>0)rig.bumpCd=max(0,rig.bumpCd-dt);
   if(!MP.hold&&!beached&&!ropeTied&&hypot(S.x-q.bx,S.z-q.bz)<7.8){
@@ -5842,7 +5901,48 @@ function netTick(dt){
   if(rig.cap.visible){
    rig.cap.position.set(q.px,q.py,q.pz);
    rig.cap.rotation.set(0,q.pyaw,0);
-   const isBike=(q.flags&FLAG_BIKE)!==0,isSwim=(q.flags&FLAG_SWIM)!==0,isRest=(q.flags&FLAG_REST)!==0,sp=q.pspd;
+   const isBike=(q.flags&FLAG_BIKE)!==0,isSwim=(q.flags&FLAG_SWIM)!==0,isRest=(q.flags&FLAG_REST)!==0,isAir=(q.flags&FLAG_AIR)!==0,sp=q.pspd;
+   const rIsl=dCap<90?findRemoteIsle(q.px,q.pz):null;
+   /* Emit real tire tracks, 3D sand furrows & walking/running footprints for remote friends! */
+   if(rIsl&&!isAir&&!isSwim&&!isRest){
+    const rfx=sin(q.pyaw),rfz=cos(q.pyaw);
+    if(isBike){
+     rig.fpInit=false;
+     const rDef=BIKE_DEFS[clamp(rig.colorIdx|0,0,BIKE_DEFS.length-1)];
+     const rwX=q.px+rfx*BIKE_GEO.REAR_Z,rwZ=q.pz+rfz*BIKE_GEO.REAR_Z;
+     const fwX=q.px+rfx*BIKE_GEO.FRONT_Z,fwZ=q.pz+rfz*BIKE_GEO.FRONT_Z;
+     if(!rig.trkInit){rig.rTrkX=rwX;rig.rTrkZ=rwZ;rig.fTrkX=fwX;rig.fTrkZ=fwZ;rig.trkInit=true;}
+     else{
+      [rig.rTrkX,rig.rTrkZ]=stampRemoteBikeWheel(rIsl,rwX,rwZ,rig.rTrkX,rig.rTrkZ,true,sp,rfx,rfz,rDef);
+      [rig.fTrkX,rig.fTrkZ]=stampRemoteBikeWheel(rIsl,fwX,fwZ,rig.fTrkX,rig.fTrkZ,false,sp,rfx,rfz,rDef);
+     }
+    }else{
+     rig.trkInit=false;
+     if(!rig.fpInit){rig.fpX=q.px;rig.fpZ=q.pz;rig.fpInit=true;}
+     else{
+      const stepD=hypot(q.px-rig.fpX,q.pz-rig.fpZ);
+      if(stepD>4.0){rig.fpX=q.px;rig.fpZ=q.pz;}
+      else if(stepD>=(sp>3.9?.68:.56)){
+       rig.fpSide=-rig.fpSide;
+       const lat=rig.fpSide*.13,fxF=q.px+cos(q.pyaw)*lat,fzF=q.pz-sin(q.pyaw)*lat;
+       const wdF=max(0,wave(fxF,fzF)-footGround(rIsl,fxF,fzF));
+       const stF=footSurfType(rIsl,fxF,fzF,wdF);
+       if(stF==='sand'||stF==='wetSand'){
+        const pressA=sp>3.9?1.25:1.0;
+        stampFootprint(rIsl,fxF,fzF,q.pyaw,rig.fpSide,pressA,1.0);
+        press(fxF,fzF,q.pyaw,.24,.30,stF==='wetSand'?.016*pressA:.030*pressA,false);
+        if(stF==='sand'&&sp>3.5&&typeof sandGrain==='function'){
+         const syF=sandSurfaceY(rIsl,fxF,fzF);
+         for(let k=0;k<3;k++)sandGrain(fxF+(random()-.5)*.08,syF+.03,fzF+(random()-.5)*.08,-rfx*(1+random())+(random()-.5)*.5,.4+random()*.5,-rfz*(1+random())+(random()-.5)*.5,syF-.02,.020+random()*.014);
+        }
+       }else if(stF==='water'&&wdF>.05&&typeof addWaterRipple==='function'){
+        addWaterRipple(fxF,fzF,.42+min(.3,sp*.05));
+       }
+       rig.fpX=q.px;rig.fpZ=q.pz;
+      }
+     }
+    }
+   }else{rig.trkInit=false;rig.fpInit=false;}
    if(rig.isGLB){
     rig.bikeRig.root.visible=isBike;
     const bp=remoteCapTpl.basePos;
@@ -5870,6 +5970,64 @@ function netTick(dt){
      }
      _armRest(bw,'left',1,rig.cap,q.pyaw);
      _armRest(bw,'right',1,rig.cap,q.pyaw);
+    }else if(isBike&&rig.boneWrap&&rig.boneWrap.standBones.length===rig.boneWrap.standQuats.length){
+     /* Real seated + pedaling cyclist biomechanics with IK locked onto saddle, spinning pedals & grips! */
+     const bw=rig.boneWrap,b=bw.bones,bDef=BIKE_DEFS[clamp(rig.colorIdx|0,0,BIKE_DEFS.length-1)];
+     const rfx=sin(q.pyaw),rfz=cos(q.pyaw);
+     let tgtPitch=0;
+     if(rIsl&&!isAir){
+      const hF=footGround(rIsl,q.px+rfx*BIKE_GEO.FRONT_Z,q.pz+rfz*BIKE_GEO.FRONT_Z);
+      const hR=footGround(rIsl,q.px+rfx*BIKE_GEO.REAR_Z,q.pz+rfz*BIKE_GEO.REAR_Z);
+      if(abs(hF-hR)<=.60)tgtPitch=-clamp((hF-hR)/BIKE_GEO.WB,-.38,.38);
+     }
+     rig.bPitch+=(tgtPitch-rig.bPitch)*min(1,dt*10);
+     rig.wheelRot+=(sp*dt)/BIKE_GEO.WHEEL_R;
+     if(sp>.2)rig.crankAng=(rig.crankAng+max(2.4,sp*1.32)*dt)%(PI*2);
+     rig.bikeRig.root.rotation.set(rig.bPitch,0,0);
+     if(rig.bikeRig.rearWheel)rig.bikeRig.rearWheel.rotation.x=rig.wheelRot;
+     if(rig.bikeRig.frontWheel)rig.bikeRig.frontWheel.rotation.x=rig.wheelRot;
+     if(rig.bikeRig.crankGrp)rig.bikeRig.crankGrp.rotation.x=rig.crankAng;
+     if(rig.bikeRig.pedalL)rig.bikeRig.pedalL.rotation.x=-rig.crankAng;
+     if(rig.bikeRig.pedalR)rig.bikeRig.pedalR.rotation.x=-rig.crankAng;
+
+     if(rig.acts)for(const k in rig.acts)rig.acts[k].setEffectiveWeight(0);
+     if(bw.tHipsRestLocal&&b.hips)b.hips.position.copy(bw.tHipsRestLocal);
+     rig.glb.position.copy(bp);rig.glb.rotation.set(0,0,0);
+     bw.standBones.forEach((bn,i)=>bn.quaternion.copy(bw.standQuats[i]));
+
+     const isSpr=(q.flags&FLAG_SPRINT)!==0;
+     const torsoFwd=(bDef.leanStyle||.24)+(isSpr?.10:0);
+     const hipRock=sp>.25?sin(rig.crankAng)*.04:0;
+     _wbRot(bw,b.hips,torsoFwd*.45,0,hipRock);
+     if(b.sp0&&b.sp1&&b.sp2){_wbRot(bw,b.sp0,torsoFwd*.28,0,-hipRock*.4);_wbRot(bw,b.sp1,torsoFwd*.34,0,-hipRock*.4);_wbRot(bw,b.sp2,torsoFwd*.38,0,-hipRock*.3);}
+     else if(b.sp)_wbRot(bw,b.sp,torsoFwd,0,-hipRock*.7);
+     if(b.neck)_wbRot(bw,b.neck,-torsoFwd*.55,0,0);
+     if(b.hd)_wbRot(bw,b.hd,-torsoFwd*.45,0,0);
+
+     rig.glbHolder.position.set(0,0,0);rig.cap.updateMatrixWorld(true);
+     if(b.upL&&b.upR){
+      const hipMid=b.upL.getWorldPosition(_rmtTmp).add(b.upR.getWorldPosition(V3(0,0,0))).multiplyScalar(.5);
+      rig.cap.worldToLocal(hipMid);
+      rig.glbHolder.position.set(-hipMid.x,(BIKE_GEO.SADDLE_Y+.038)-hipMid.y,(BIKE_GEO.SADDLE_Z-.025)-hipMid.z);
+      rig.cap.updateMatrixWorld(true);
+     }
+     _rmtFwd.set(0,0,1).applyQuaternion(rig.bikeRig.root.getWorldQuaternion(_tq)).normalize();
+     _rmtLeft.set(1,0,0).applyQuaternion(_tq).normalize();
+     _rmtUp.set(0,1,0).applyQuaternion(_tq).normalize();
+     const pedRW=rig.bikeRig.pedalR.getWorldPosition(V3(0,0,0)).addScaledVector(_rmtUp,(bw.soleH||.105)-.025);
+     const pedLW=rig.bikeRig.pedalL.getWorldPosition(V3(0,0,0)).addScaledVector(_rmtUp,(bw.soleH||.105)-.025);
+     _rmtKneeR.copy(_rmtFwd).addScaledVector(_rmtLeft,-.14).addScaledVector(_rmtUp,.15).normalize();
+     _rmtKneeL.copy(_rmtFwd).addScaledVector(_rmtLeft,.18).addScaledVector(_rmtUp,.15).normalize();
+     _ikLeg(bw,'right',pedRW,_rmtKneeR,_rmtFwd,sin(rig.crankAng)*.14,rig.cap);
+     _ikLeg(bw,'left',pedLW,_rmtKneeL,_rmtFwd,sin(rig.crankAng+PI)*.14,rig.cap);
+
+     const gLW=rig.bikeRig.gripL.getWorldPosition(V3(0,0,0));
+     const gRW=rig.bikeRig.gripR.getWorldPosition(V3(0,0,0));
+     _rmtPalm.copy(_rmtUp).negate().addScaledVector(_rmtFwd,.22).normalize();
+     _rmtElbL.copy(_rmtLeft).multiplyScalar(.45).addScaledVector(_rmtUp,-.75).addScaledVector(_rmtFwd,-.45);
+     _rmtElbR.copy(_rmtLeft).multiplyScalar(-.45).addScaledVector(_rmtUp,-.75).addScaledVector(_rmtFwd,-.45);
+     _reach(bw,'left',gLW,_rmtElbL,_rmtFwd,_rmtPalm,.65,rig.cap);
+     _reach(bw,'right',gRW,_rmtElbR,_rmtFwd,_rmtPalm,.65,rig.cap);
     }else{
      if(rig.glbHolder)rig.glbHolder.position.set(0,0,0);
      if(isBike){
