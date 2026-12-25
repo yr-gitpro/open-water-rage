@@ -135,6 +135,7 @@ export function createMultiplayerManager({
   onPeersChanged,
   onWorldSync,
   onRaceStart,
+  onRaceEnd,
   onPeerRemove,
   onHostLeft,
   onBump,
@@ -600,7 +601,9 @@ export function createMultiplayerManager({
     } else if (msg.type === 'world' && !isHost) {
       if (onWorldSync) onWorldSync(msg);
     } else if (msg.type === 'raceGo' && !isHost) {
-      if (onRaceStart) onRaceStart(msg.go, msg.code || code);
+      if (onRaceStart) onRaceStart(msg.go, msg.code || code, msg.level | 0, msg.seq | 0);
+    } else if (msg.type === 'raceEnd' && !isHost) {
+      if (onRaceEnd) onRaceEnd(msg.reason || 'host');
     } else if (msg.type === 'bump') {
       if (onBump) onBump(msg, id);
     } else if (msg.type === 'bye') {
@@ -751,7 +754,7 @@ export function createMultiplayerManager({
         if (msg.to && msg.to !== myId) return;
         if (Array.isArray(msg.skip) && msg.skip.includes(myId)) return;
         const entry = msg.from ? peers.get(msg.from) : null;
-        if (entry || msg.type === 'bye' || msg.type === 'world' || msg.type === 'raceGo') {
+        if (entry || msg.type === 'bye' || msg.type === 'world' || msg.type === 'raceGo' || msg.type === 'raceEnd') {
           handleCtrlMessage(entry, msg);
         }
       } else if (event === 'system' && payload && payload.status === 'error') {
@@ -1019,9 +1022,14 @@ export function createMultiplayerManager({
     if (active && isHost) broadcastCtrl({ type: 'world', ...lastWorld });
   }
 
-  function startRace(goTs) {
+  function startRace(goTs, level = 1, seq = 0) {
     if (!active || !isHost) return;
-    broadcastCtrl({ type: 'raceGo', go: goTs, code });
+    broadcastCtrl({ type: 'raceGo', go: goTs, code, level: level | 0, seq: seq | 0 });
+  }
+
+  function endRace(reason = 'host') {
+    if (!active || !isHost) return;
+    broadcastCtrl({ type: 'raceEnd', reason });
   }
 
   function setName(name) {
@@ -1172,6 +1180,7 @@ export function createMultiplayerManager({
     sendWorld,
     sendBump,
     startRace,
+    endRace,
     setName,
     getSummary,
     getPeers: () => peers,
