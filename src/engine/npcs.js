@@ -107,6 +107,63 @@ export function createNPCManager({
   const _eTmp = new THREE.Euler(0, 0, 0, 'YXZ');
   const _vTmp = new THREE.Vector3();
   const _invQ = new THREE.Quaternion();
+  const _ikA = new THREE.Vector3();
+  const _ikB = new THREE.Vector3();
+  const _ikC = new THREE.Vector3();
+  const _ikD = new THREE.Vector3();
+  const _ikE = new THREE.Vector3();
+  const _ikF = new THREE.Vector3();
+  const _ikG = new THREE.Vector3();
+  const _ikP = new THREE.Vector3();
+  const _ikQ = new THREE.Quaternion();
+  const _ikPQ = new THREE.Quaternion();
+  const _ikFwd = new THREE.Vector3();
+  const _ikLf = new THREE.Vector3();
+  const _ikTgt = new THREE.Vector3();
+
+  function _solveAim(bone, child, desiredWorldDir) {
+    if (!bone || !child || !bone.parent) return;
+    bone.getWorldPosition(_ikA);
+    child.getWorldPosition(_ikB);
+    _ikC.subVectors(_ikB, _ikA);
+    _ikD.copy(desiredWorldDir);
+    if (_ikC.lengthSq() < 1e-6 || _ikD.lengthSq() < 1e-6) return;
+    _ikC.normalize();
+    _ikD.normalize();
+    _ikQ.setFromUnitVectors(_ikC, _ikD);
+    bone.parent.getWorldQuaternion(_ikPQ);
+    bone.getWorldQuaternion(_qTmp2);
+    _ikQ.multiply(_qTmp2);
+    bone.quaternion.copy(_ikPQ.invert().multiply(_ikQ));
+    bone.updateMatrixWorld(true);
+  }
+
+  function _ikArm(upper, fore, hand, targetW, poleDirW) {
+    if (!upper || !fore || !hand || !upper.parent) return;
+    upper.getWorldPosition(_ikE);
+    fore.getWorldPosition(_ikF);
+    hand.getWorldPosition(_ikG);
+    const L1 = _ikE.distanceTo(_ikF);
+    const L2 = _ikF.distanceTo(_ikG);
+    if (L1 < 0.04 || L2 < 0.04) return;
+    _ikP.subVectors(targetW, _ikE);
+    const rawD = _ikP.length();
+    if (rawD < 1e-4) return;
+    const d = clamp(rawD, abs(L1 - L2) + 0.02, L1 + L2 - 0.01);
+    _ikP.divideScalar(rawD);
+    const a = (L1 * L1 - L2 * L2 + d * d) / (2 * d);
+    const h = Math.sqrt(max(0, L1 * L1 - a * a));
+    _ikD.copy(poleDirW).addScaledVector(_ikP, -poleDirW.dot(_ikP));
+    if (_ikD.lengthSq() < 1e-5) _ikD.set(0, -1, 0);
+    _ikD.normalize();
+    const elbowX = _ikE.x + _ikP.x * a + _ikD.x * h;
+    const elbowY = _ikE.y + _ikP.y * a + _ikD.y * h;
+    const elbowZ = _ikE.z + _ikP.z * a + _ikD.z * h;
+    _ikD.set(elbowX - _ikE.x, elbowY - _ikE.y, elbowZ - _ikE.z);
+    _solveAim(upper, fore, _ikD);
+    _ikD.set(targetW.x - elbowX, targetW.y - elbowY, targetW.z - elbowZ);
+    _solveAim(fore, hand, _ikD);
+  }
 
   function matFabric(hex, r = 0.85, m = 0, extra = {}) {
     return new THREE.MeshStandardMaterial({
@@ -343,8 +400,10 @@ export function createNPCManager({
       const box = new THREE.Box3().setFromObject(clone);
       clone.position.y = -box.min.y;
 
-      // Apply subtle role outfit tint so Sal (Boatyard), Maya (Café), and Gus (Pier) each look distinct!
+      // Apply subtle role + per-island outfit tint so harbors don't look like identical clones!
       const tint = lin(ar.clothTint);
+      const hv = npc.variant || 0;
+      tint.offsetHSL((hv - 0.5) * 0.06, (hv - 0.5) * 0.08, (hv - 0.5) * 0.10);
       const glbMeshes = [];
       clone.traverse((o) => {
         if (!o.isMesh) return;
@@ -369,12 +428,19 @@ export function createNPCManager({
       });
 
       const bones = {
+        hips: _findBone(clone, ['hips', 'pelvis']),
         sp: _findBone(clone, ['spine1', 'spine2', 'spine']),
         hd: _findBone(clone, ['head']),
         armL: _findBone(clone, ['leftarm', 'leftupperarm']),
         foreL: _findBone(clone, ['leftforearm', 'leftlowerarm']),
+        handL: _findBone(clone, ['lefthand']),
         armR: _findBone(clone, ['rightarm', 'rightupperarm']),
         foreR: _findBone(clone, ['rightforearm', 'rightlowerarm']),
+        handR: _findBone(clone, ['righthand']),
+        upL: _findBone(clone, ['leftupleg', 'leftthigh']),
+        upR: _findBone(clone, ['rightupleg', 'rightthigh']),
+        loL: _findBone(clone, ['leftleg', 'leftshin']),
+        loR: _findBone(clone, ['rightleg', 'rightshin']),
       };
 
       // Snapshot bind/rest quaternions
@@ -474,14 +540,19 @@ export function createNPCManager({
       holder.add(glbHolder);
       const workProps = buildWorkstationProps(role, holder);
 
+      const seed = sin(x * 12.9898 + z * 78.233) * 43758.5453;
+      const variant = seed - Math.floor(seed);
+
       const npc = {
         holder,
         glbHolder,
         fallback,
         workProps,
         role,
+        variant,
         phase: Math.random() * 6.283,
         headYaw: 0,
+        _pose: { spX: 0.04, spY: 0, hdX: 0.1, aLx: 0.55, aLz: 0.12, fLx: 0.45, aRx: 0.55, aRz: -0.12, fRx: 0.45 },
         glbAttached: false,
         glbModel: null,
         glbBones: null,
@@ -693,22 +764,82 @@ export function createNPCManager({
         }
 
         npc.headYaw += (hdY - npc.headYaw) * min(1, dt * 5.0);
+        // Smoothly damp arm & torso pose targets so barista/mechanic phase transitions never snap!
+        const pS = npc._pose;
+        const pK = min(1, dt * 6.8);
+        pS.spX += (spX - pS.spX) * pK;
+        pS.spY += (spY - pS.spY) * pK;
+        pS.hdX += (hdX - pS.hdX) * pK;
+        pS.aLx += (aLx - pS.aLx) * pK;
+        pS.aLz += (aLz - pS.aLz) * pK;
+        pS.fLx += (fLx - pS.fLx) * pK;
+        pS.aRx += (aRx - pS.aRx) * pK;
+        pS.aRz += (aRz - pS.aRz) * pK;
+        pS.fRx += (fRx - pS.fRx) * pK;
 
         if (npc.glbAttached && npc.glbBones && npc.glbBaseQ) {
           const b = npc.glbBones, q0 = npc.glbBaseQ;
-          applyBoneRot(b, q0, 'sp', spX, spY, sin(time * 0.85 + ph) * 0.02);
-          applyBoneRot(b, q0, 'hd', hdX, npc.headYaw, 0);
+          // Subtle standing weight-shift hip sway & knee micro-flex (prevents stiff mannequin legs)
+          const wShift = sin(time * 0.78 + ph) * 0.032;
+          const kneeF = 0.035 + max(0, sin(time * 0.78 + ph)) * 0.03;
+          const kneeR = 0.035 + max(0, -sin(time * 0.78 + ph)) * 0.03;
+          applyBoneRot(b, q0, 'hips', 0, wShift * 0.65, wShift);
+          applyBoneRot(b, q0, 'upL', -kneeF * 0.6, 0, -wShift * 0.5);
+          applyBoneRot(b, q0, 'loL', kneeF, 0, 0);
+          applyBoneRot(b, q0, 'upR', -kneeR * 0.6, 0, -wShift * 0.5);
+          applyBoneRot(b, q0, 'loR', kneeR, 0, 0);
+          applyBoneRot(b, q0, 'sp', pS.spX, pS.spY, sin(time * 0.85 + ph) * 0.02 - wShift * 0.45);
+          applyBoneRot(b, q0, 'hd', pS.hdX, npc.headYaw, 0);
           // RPM A-pose arm lowering + natural forward working reach!
-          applyBoneRot(b, q0, 'armL', -aLx, 0, -0.58 + aLz);
-          applyBoneRot(b, q0, 'foreL', -fLx, 0, 0);
-          applyBoneRot(b, q0, 'armR', -aRx, 0, 0.58 + aRz);
-          applyBoneRot(b, q0, 'foreR', -fRx, 0, 0);
+          applyBoneRot(b, q0, 'armL', -pS.aLx, 0, -0.58 + pS.aLz);
+          applyBoneRot(b, q0, 'foreL', -pS.fLx, 0, 0);
+          applyBoneRot(b, q0, 'armR', -pS.aRx, 0, 0.58 + pS.aRz);
+          applyBoneRot(b, q0, 'foreR', -pS.fRx, 0, 0);
+
+          // Lightweight 2-bone arm IK onto live workstation props when player is close (< 24 m)
+          if (dist < 24 && b.handR && b.handL) {
+            npc.holder.updateMatrixWorld(true);
+            npc.holder.getWorldQuaternion(_invQ);
+            _ikFwd.set(0, 0, 1).applyQuaternion(_invQ);
+            _ikLf.set(1, 0, 0).applyQuaternion(_invQ);
+            const wp = npc.workProps;
+            if (npc.role === 'cafe') {
+              const cyc = (time + ph * 2.0) % 11.0;
+              if (cyc < 7.0 && wp.pitcher) {
+                wp.pitcher.getWorldPosition(_ikTgt);
+                _ikTgt.y += 0.05;
+                b.handR.getWorldPosition(_ikA);
+                _ikTgt.lerp(_ikA, 0.30);
+                _ikD.set(-_ikLf.x * 0.65 - _ikFwd.x * 0.35, -0.55, -_ikLf.z * 0.65 - _ikFwd.z * 0.35);
+                _ikArm(b.armR, b.foreR, b.handR, _ikTgt, _ikD);
+              } else if (cyc >= 7.0 && cyc < 9.2 && wp.drinkGrp) {
+                wp.drinkGrp.getWorldPosition(_ikTgt);
+                _ikTgt.y += 0.07;
+                b.handL.getWorldPosition(_ikA);
+                _ikTgt.lerp(_ikA, 0.35);
+                _ikD.set(_ikLf.x * 0.65 - _ikFwd.x * 0.35, -0.55, _ikLf.z * 0.65 - _ikFwd.z * 0.35);
+                _ikArm(b.armL, b.foreL, b.handL, _ikTgt, _ikD);
+              }
+            } else if ((npc.role === 'boatyard' || npc.role === 'bike') && wp.wrench) {
+              wp.wrench.getWorldPosition(_ikTgt);
+              b.handR.getWorldPosition(_ikA);
+              _ikTgt.lerp(_ikA, 0.28);
+              _ikD.set(-_ikLf.x * 0.62 - _ikFwd.x * 0.35, -0.58, -_ikLf.z * 0.62 - _ikFwd.z * 0.35);
+              _ikArm(b.armR, b.foreR, b.handR, _ikTgt, _ikD);
+            } else if (npc.role === 'pier' && wp.rodGrp) {
+              wp.rodGrp.getWorldPosition(_ikTgt);
+              b.handR.getWorldPosition(_ikA);
+              _ikTgt.lerp(_ikA, 0.32);
+              _ikD.set(-_ikLf.x * 0.60 - _ikFwd.x * 0.35, -0.60, -_ikLf.z * 0.60 - _ikFwd.z * 0.35);
+              _ikArm(b.armR, b.foreR, b.handR, _ikTgt, _ikD);
+            }
+          }
         } else {
           const ch = npc.fallback;
-          ch.spineGrp.rotation.set(spX, spY, sin(time * 0.85 + ph) * 0.02);
-          ch.hd.rotation.set(hdX, npc.headYaw, 0);
-          ch.armL.rotation.set(-aLx * 0.75, 0, aLz);
-          ch.armR.rotation.set(-aRx * 0.75, 0, aRz);
+          ch.spineGrp.rotation.set(pS.spX, pS.spY, sin(time * 0.85 + ph) * 0.02);
+          ch.hd.rotation.set(pS.hdX, npc.headYaw, 0);
+          ch.armL.rotation.set(-pS.aLx * 0.75, 0, pS.aLz);
+          ch.armR.rotation.set(-pS.aRx * 0.75, 0, pS.aRz);
           ch.root.position.y = br * 0.45;
         }
       }

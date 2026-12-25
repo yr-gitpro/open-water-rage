@@ -215,6 +215,8 @@ export function createBirdManager({ T, M, lin, V3, scene, edge, sandSurfaceY, gu
           stateT: 0, peckT: random() * 3, circAng: random() * PI * 2,
           circR: 16 + random() * 14, circH: 9 + random() * 8,
           isPier: false, ph: random() * 6.28,
+          hopT: 0, hopSX: wx, hopSZ: wz, hopEX: wx, hopEZ: wz,
+          prevYaw: 0, animRate: 0.1,
           glbAttached: false, mixer: null, action: null, disposed: false,
         };
         shoreBirds.push(bird);
@@ -249,6 +251,8 @@ export function createBirdManager({ T, M, lin, V3, scene, edge, sandSurfaceY, gu
           state: 'perched', stateT: 0, peckT: random() * 3,
           circAng: random() * PI * 2, circR: 18 + random() * 10, circH: 11 + random() * 6,
           isPier: true, ph: random() * 6.28,
+          hopT: 0, hopSX: wx, hopSZ: wz, hopEX: wx, hopEZ: wz,
+          prevYaw: atan2(o.ux, o.uz) + pry, animRate: 0.1,
           glbAttached: false, mixer: null, action: null, disposed: false,
         };
         shoreBirds.push(bird);
@@ -363,6 +367,8 @@ export function createBirdManager({ T, M, lin, V3, scene, edge, sandSurfaceY, gu
             this._launchBird(b, tx, tz, random() < 0.65);
           } else if (minTD < alertR) {
             b.state = 'alert';
+            b.hopT = 0;
+            if (!b.isPier) b.y = sandSurfaceY(b.o, b.x, b.z) + 0.22;
             const faceT = atan2(tx - b.x, tz - b.z);
             b.yaw += atan2(sin(faceT - b.yaw), cos(faceT - b.yaw)) * min(1, dt * 6);
             b.pitch = -0.18; // perked upright watching human!
@@ -372,16 +378,39 @@ export function createBirdManager({ T, M, lin, V3, scene, edge, sandSurfaceY, gu
             b.peckT -= dt;
             if (!b.isPier && b.peckT <= 0) {
               b.peckT = 1.6 + random() * 2.8;
-              b.yaw += (random() - 0.5) * 1.1;
+              if (random() < 0.52 && b.hopT <= 0) {
+                // Cute short foraging hop within ~1.25m of beach home spot!
+                const hAng = random() * PI * 2;
+                const hDist = 0.45 + random() * 0.72;
+                const nx = b.homeX + cos(hAng) * hDist;
+                const nz = b.homeZ + sin(hAng) * hDist;
+                if (sandSurfaceY(b.o, nx, nz) > 0.16) {
+                  b.hopSX = b.x; b.hopSZ = b.z;
+                  b.hopEX = nx; b.hopEZ = nz;
+                  b.hopT = 0.42;
+                  b.yaw = atan2(nx - b.x, nz - b.z);
+                }
+              } else {
+                b.yaw += (random() - 0.5) * 1.1;
+              }
             }
-            const peck = !b.isPier && b.peckT < 0.55 ? sin((b.peckT / 0.55) * PI) * 0.42 : 0;
-            b.pitch = peck;
+            let hopArc = 0;
+            if (b.hopT > 0) {
+              b.hopT = max(0, b.hopT - dt);
+              const u = 1 - b.hopT / 0.42;
+              b.x = b.hopSX + (b.hopEX - b.hopSX) * u;
+              b.z = b.hopSZ + (b.hopEZ - b.hopSZ) * u;
+              hopArc = sin(u * PI) * 0.16;
+            }
+            const peck = !b.isPier && b.hopT <= 0 && b.peckT < 0.55 ? sin((b.peckT / 0.55) * PI) * 0.42 : 0;
+            b.pitch = peck - hopArc * 1.1;
             b.bank = 0;
-            if (!b.isPier) b.homeY = b.y = sandSurfaceY(b.o, b.x, b.z) + 0.22;
+            if (!b.isPier) b.y = sandSurfaceY(b.o, b.x, b.z) + 0.22 + hopArc;
           }
           if (b.mixer && b.action) {
             // Settle wings smoothly when resting on ground/post
-            b.action.timeScale = 0.08;
+            b.animRate += ((b.hopT > 0 ? 0.55 : 0.08) - b.animRate) * min(1, dt * 6);
+            b.action.timeScale = b.animRate;
             b.mixer.update(dt);
           } else {
             b.fallback.l.rotation.z = -0.35;
@@ -397,7 +426,8 @@ export function createBirdManager({ T, M, lin, V3, scene, edge, sandSurfaceY, gu
           b.pitch = clamp(-b.vy * 0.07, -0.35, 0.2);
           b.bank = sin(b.stateT * 4) * 0.16;
           if (b.mixer && b.action) {
-            b.action.timeScale = 1.85; // rapid panic wingbeats!
+            b.animRate += (1.85 - b.animRate) * min(1, dt * 7);
+            b.action.timeScale = b.animRate; // rapid panic wingbeats!
             b.mixer.update(dt);
           } else {
             const fl = sin(time * 16 + b.ph) * 0.72;
@@ -420,11 +450,17 @@ export function createBirdManager({ T, M, lin, V3, scene, edge, sandSurfaceY, gu
           b.vz += (dz * 1.4 - b.vz) * min(1, dt * 3.0);
           b.vy += (dy * 1.4 - b.vy) * min(1, dt * 2.5);
           b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
-          b.yaw = atan2(b.vx, b.vz);
+          const newYaw = atan2(b.vx, b.vz);
+          const yawD = atan2(sin(newYaw - b.yaw), cos(newYaw - b.yaw));
+          b.yaw = newYaw;
           b.pitch = clamp(-b.vy * 0.08, -0.25, 0.25);
-          b.bank = -0.28;
+          // Dynamic turn-rate bank angle instead of fixed roll!
+          const wantBank = clamp(-yawD / max(0.01, dt) * 0.42, -0.52, 0.52);
+          b.bank += (wantBank - b.bank) * min(1, dt * 5);
           if (b.mixer && b.action) {
-            b.action.timeScale = sin(time * 0.6 + b.ph) > 0.3 ? 0.22 : 1.05;
+            const tgtRate = sin(time * 0.6 + b.ph) > 0.3 ? 0.22 : 1.05;
+            b.animRate += (tgtRate - b.animRate) * min(1, dt * 5);
+            b.action.timeScale = b.animRate;
             b.mixer.update(dt);
           } else {
             const fl = sin(time * 7 + b.ph) * 0.45;
@@ -453,7 +489,9 @@ export function createBirdManager({ T, M, lin, V3, scene, edge, sandSurfaceY, gu
             b.pitch = clamp(-b.vy * 0.08, -0.2, 0.28);
             b.bank *= 0.92;
             if (b.mixer && b.action) {
-              b.action.timeScale = dist < 3.5 ? 1.55 : 0.75; // braking wingbeats before touchdown!
+              const tgtRate = dist < 3.5 ? 1.55 : 0.75; // braking wingbeats before touchdown!
+              b.animRate += (tgtRate - b.animRate) * min(1, dt * 5);
+              b.action.timeScale = b.animRate;
               b.mixer.update(dt);
             }
           }

@@ -4,7 +4,18 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
+## 2026-12-25 — Fix pendant lamp cones & Pass 2: living NPCs, skiffs, fish, and shorebirds
+- **Branch:** `main`
+- **What changed:**
+  - `src/engine/props.js`: Removed the hard-edged additive `lampConeG` / `lampConeM` light-ray cone meshes from hanging pendant lamps in the café, boatyard, and bike shop while keeping the glowing bulbs, backlit signs, and warm `shopLight` / `cafeLight` illumination intact (also trims transparent cone overdraw/draw calls).
+  - `src/engine/npcs.js`: Added smooth pose damping across barista/mechanic/fisherman phase transitions, subtle weight-shifting hip sway and knee micro-flex on GLB NPCs, deterministic per-island outfit hue/lightness variation, and lightweight scratch-vector 2-bone arm IK targeting the live pitcher, drink cup, wrench, and fishing rod when the player is within `24 m`.
+  - `src/engine/wildlife.js`: Upgraded moored skiffs from 2-point to 4-corner wave buoyancy sampling (`bow`/`stern`/`port`/`starboard`), decaying wake sway when the player boat passes within `18 m`, and 10-segment sagging catenary `THREE.Line` mooring ropes tied to the nearest pier starboard iron bollards (updated only when `d < 95 m`, geometry disposed on island unload). Replaced fixed fish ellipses with lightweight 26-fish boids schooling (separation, alignment, cohesion, basin tether, and boat/player evasion) when `dDock < 95 m`.
+  - `src/engine/birds.js`: Added occasional beach foraging hops with parabolic vertical arc while perched (grounded to `sandSurfaceY`), smoothly damped wingbeat `action.timeScale` transitions between states, and dynamic turn-rate banking while circling.
+- **Why:** Fix the unwanted hard-edged yellow light-ray triangles under pendant lamps shown in testing, and make harbors, wildlife, and NPCs feel naturally alive while staying within the zero-extra-render-pass, zero-extra-`PointLight`, zero-GC-allocation performance budget.
+- **Verification:** Local `npm.cmd run build` succeeded in 4.48s (`dist/assets/index-DaVROhun.js` 497.61 kB / 184.13 kB gzip, +2.32 kB gzip vs Pass 1).
+
 ## 2026-12-25 — Pass 1: perf-safe graphics, shadows, and physics polish
+- **Commit:** `1441cf3`
 - **Branch:** `main`
 - **What changed:**
   - `src/game/openWater.js`: Tightened on-foot directional shadow frustum from `±24 m` (`far: 96`) to `±12 m` on Low/Med/High and `±16 m` on Ultra (`far: 72`) with `setQuality` sync; repurposed the existing `boatLight` slot as a live bicycle headlamp beam at dusk/night when riding (`distance: 12`); updated `stepBike` to ground `bike.y` and `bike.pitch` at the post-move front/rear wheel midpoint and added subtle sand-skid fishtail wobble; passed existing `sandGrain` callback into `createWildlifeManager`.

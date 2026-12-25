@@ -74,6 +74,7 @@ export function createWildlifeManager({
   const ropeMat = M('#ffffff', 0.86, 0.0, { map: ropeTex, normalMap: ropeNormal, normalScale: new T.Vector2(0.85, 0.85) });
   const netMat = M('#455942', 0.92, 0.0, { normalMap: pierWoodM.normalMap, normalScale: new T.Vector2(0.5, 0.5) });
   const rodMat = M('#222830', 0.35, 0.5);
+  const mooringLineMat = new T.LineBasicMaterial({ color: lin('#c8b08a'), transparent: true, opacity: 0.9 });
 
   // 2. Crisp Lifelike Coastal Brown Pelican (1.38x scale, sunlit ivory head/neck + slate wings + bright amber bill!)
   const pelBodyM = M('#7c7368', 0.84, 0.0);
@@ -240,7 +241,7 @@ export function createWildlifeManager({
     return g;
   }
 
-  function spawnSkiff(o, lx, lz, yaw, hullIdx, beached = false) {
+  function spawnSkiff(o, lx, lz, yaw, hullIdx, beached = false, bollardFwd = null) {
     const g = buildSkiffGroup(hullIdx, !beached);
     const wx = o.x + lx, wz = o.z + lz;
     if (beached) {
@@ -252,9 +253,28 @@ export function createWildlifeManager({
       g.rotation.y = yaw;
     }
     o.g.add(g);
+
+    // Lightweight 10-segment catenary mooring line tying skiff bow to pier starboard iron bollard
+    let ropeLine = null, ropeArr = null, bolX = 0, bolY = 0, bolZ = 0;
+    if (!beached && bollardFwd !== null) {
+      const segs = 10;
+      ropeArr = new Float32Array((segs + 1) * 3);
+      const rg = new T.BufferGeometry();
+      rg.setAttribute('position', new T.BufferAttribute(ropeArr, 3));
+      ropeLine = new T.Line(rg, mooringLineMat);
+      ropeLine.frustumCulled = false;
+      ropeLine.userData.keepSeparate = true;
+      o.g.add(ropeLine);
+      bolX = o.vx + o.ux * bollardFwd - o.tx * 1.71 - o.x;
+      bolY = 1.87;
+      bolZ = o.vz + o.uz * bollardFwd - o.tz * 1.71 - o.z;
+    }
+
     const item = {
       g, lx, lz, wx, wz,
       baseYaw: yaw, phase: random() * 6.283, beached,
+      wakeAmt: 0, wakePh: 0,
+      ropeLine, ropeArr, bolX, bolY, bolZ,
     };
     skiffs.push(item);
     return item;
@@ -426,13 +446,17 @@ export function createWildlifeManager({
       const cl = dockCenters[i % dockCenters.length];
       const cx = o.x + o.ux * cl.fwd + o.tx * cl.side;
       const cz = o.z + o.uz * cl.fwd + o.tz * cl.side;
+      const initAng = random() * PI * 2;
+      const initX = cx + cos(initAng) * cl.rx * 0.55;
+      const initZ = cz + sin(initAng) * cl.rz * 0.55;
+      const initSpd = 0.95 + random() * 0.55;
+      const tangA = initAng + cl.dir * PI * 0.5;
       fishes.push({
         cx, cz,
-        rx: cl.rx * (0.65 + random() * 0.55),
-        rz: cl.rz * (0.65 + random() * 0.55),
-        orbAng: random() * PI * 2,
-        dir: cl.dir,
-        spd: 0.24 + random() * 0.20,
+        px: initX, pz: initZ,
+        vx: cos(tangA) * initSpd, vz: sin(tangA) * initSpd,
+        maxR: max(cl.rx, cl.rz) * 1.15,
+        spd: initSpd,
         depth: -0.52 - random() * 0.82, // swimming calmly 0.5m..1.35m down in the deep sea!
         bobPh: random() * 6.283,
         scale: 1.05 + random() * 0.72,
@@ -449,6 +473,7 @@ export function createWildlifeManager({
   }
 
   const _dum = new T.Object3D();
+  const _bowTmp = V3(0, 0, 0);
   const _crabUp = V3(0, 1, 0), _crabNorm = V3(0, 1, 0);
   const _crabQ1 = new T.Quaternion(), _crabQ2 = new T.Quaternion();
 
@@ -457,15 +482,18 @@ export function createWildlifeManager({
       o.wildlife = { skiffs: [], pelicans: [], crabs: [], fish: null };
 
       // 1. TWO buoyant wooden fishing skiffs moored cleanly on the STARBOARD side of the harbor pier (opposite your dock berth!)
+      const maxBol = Math.floor((5 + pierLen) / 5) * 5;
+      const bol1 = max(10, min(maxBol, Math.round((o.er * 0.3 + 14.0) / 5) * 5));
+      const bol2 = max(10, min(maxBol, Math.round((o.er * 0.3 + 4.5) / 5) * 5));
       const sx1 = o.vx + o.ux * (o.er * 0.3 + 12.0) - o.tx * 5.0 - o.x;
       const sz1 = o.vz + o.uz * (o.er * 0.3 + 12.0) - o.tz * 5.0 - o.z;
       const yaw1 = atan2(o.ux, o.uz) + 0.10;
-      o.wildlife.skiffs.push(spawnSkiff(o, sx1, sz1, yaw1, Math.round(o.r) % 3, false));
+      o.wildlife.skiffs.push(spawnSkiff(o, sx1, sz1, yaw1, Math.round(o.r) % 3, false, bol1));
 
       const sx2 = o.vx + o.ux * (o.er * 0.3 + 2.5) - o.tx * 6.2 - o.x;
       const sz2 = o.vz + o.uz * (o.er * 0.3 + 2.5) - o.tz * 6.2 - o.z;
       const yaw2 = atan2(o.ux, o.uz) - 0.38;
-      o.wildlife.skiffs.push(spawnSkiff(o, sx2, sz2, yaw2, (Math.round(o.r) + 1) % 3, false));
+      o.wildlife.skiffs.push(spawnSkiff(o, sx2, sz2, yaw2, (Math.round(o.r) + 1) % 3, false, bol2));
 
       // 3rd wooden rowboat pulled half-up onto the warm sandy beach cove!
       const ba = o.da + 0.28, br = edge(o, ba) * 0.94;
@@ -483,6 +511,7 @@ export function createWildlifeManager({
     removeIsland(o) {
       if (!o.wildlife) return;
       for (const s of o.wildlife.skiffs) {
+        if (s.ropeLine && s.ropeLine.geometry) s.ropeLine.geometry.dispose();
         const i = skiffs.indexOf(s); if (i >= 0) skiffs.splice(i, 1);
       }
       for (const p of o.wildlife.pelicans) {
@@ -513,19 +542,59 @@ export function createWildlifeManager({
     },
 
     update(dt, time, refX, refZ, boatX, boatZ) {
-      // 1. Floating & beached wooden fishing skiffs
+      // 1. Floating & beached wooden fishing skiffs (4-corner wave sampling + wake sway + live mooring line!)
       for (const s of skiffs) {
         const d = hypot(s.wx - refX, s.wz - refZ);
-        if (d > 340) { s.g.visible = false; continue; }
+        if (d > 340) {
+          s.g.visible = false;
+          if (s.ropeLine) s.ropeLine.visible = false;
+          continue;
+        }
         s.g.visible = true;
         if (s.beached) continue;
-        const wy = wave(s.wx, s.wz);
-        const wF = wave(s.wx + sin(s.baseYaw) * 1.8, s.wz + cos(s.baseYaw) * 1.8);
-        const wS = wave(s.wx + cos(s.baseYaw) * 0.75, s.wz - sin(s.baseYaw) * 0.75);
-        s.g.position.y = wy + 0.16;
-        s.g.rotation.x = atan2(wF - wy, 1.8) * -0.52 + sin(time * 1.1 + s.phase) * 0.018;
-        s.g.rotation.z = atan2(wS - wy, 0.75) * 0.42 + cos(time * 0.95 + s.phase) * 0.025;
-        s.g.rotation.y = s.baseYaw + sin(time * 0.32 + s.phase) * 0.05;
+
+        // Wake impulse when player boat passes close by moored skiff
+        const dBoat = hypot(s.wx - boatX, s.wz - boatZ);
+        if (dBoat < 18) {
+          const wantWake = (1 - dBoat / 18) * 0.14;
+          if (wantWake > s.wakeAmt) s.wakeAmt = wantWake;
+        }
+        s.wakeAmt = max(0, s.wakeAmt - dt * 0.055);
+        s.wakePh += dt * 3.1;
+        const wkRoll = sin(s.wakePh) * s.wakeAmt;
+        const wkHeave = cos(s.wakePh * 0.85) * s.wakeAmt * 0.55;
+
+        const sy = sin(s.baseYaw), cy = cos(s.baseYaw);
+        const wF = wave(s.wx + sy * 2.0, s.wz + cy * 2.0);
+        const wB = wave(s.wx - sy * 2.0, s.wz - cy * 2.0);
+        const wP = wave(s.wx + cy * 0.78, s.wz - sy * 0.78);
+        const wS = wave(s.wx - cy * 0.78, s.wz + sy * 0.78);
+        const avgW = (wF + wB + wP + wS) * 0.25;
+
+        s.g.position.y = avgW + 0.16 + wkHeave;
+        s.g.rotation.x = atan2(wF - wB, 4.0) * -0.58 + sin(time * 1.1 + s.phase) * 0.016;
+        s.g.rotation.z = atan2(wP - wS, 1.56) * 0.52 + cos(time * 0.95 + s.phase) * 0.022 + wkRoll;
+        s.g.rotation.y = s.baseYaw + sin(time * 0.32 + s.phase) * 0.045;
+
+        if (s.ropeLine && s.ropeArr) {
+          const showR = d < 95;
+          s.ropeLine.visible = showR;
+          if (showR) {
+            _bowTmp.set(0, 0.70, 2.02).applyEuler(s.g.rotation).add(s.g.position);
+            const arr = s.ropeArr;
+            const segs = 10;
+            const distR = hypot(s.bolX - _bowTmp.x, s.bolZ - _bowTmp.z);
+            const sag = max(0.18, min(0.75, 0.12 + distR * 0.07)) - s.wakeAmt * 0.6;
+            for (let k = 0; k <= segs; k++) {
+              const u = k / segs;
+              const arch = 4 * u * (1 - u);
+              arr[k * 3] = _bowTmp.x + (s.bolX - _bowTmp.x) * u;
+              arr[k * 3 + 1] = _bowTmp.y + (s.bolY - _bowTmp.y) * u - sag * arch;
+              arr[k * 3 + 2] = _bowTmp.z + (s.bolZ - _bowTmp.z) * u;
+            }
+            s.ropeLine.geometry.attributes.position.needsUpdate = true;
+          }
+        }
       }
 
       // 2. Perched pelicans: natural head scan, throat pouch flex & periodic wing shrug!
@@ -608,30 +677,75 @@ export function createWildlifeManager({
         c.g.position.set(c.wx - c.o.x, sy + 0.012, c.wz - c.o.z);
       }
 
-      // 4. Calm deep-water dock fish schooling down below the surface around the harbor pier (never on shore, never jumping!)
+      // 4. Lightweight 26-fish boids schooling beneath the harbor dock (separation + alignment + cohesion + boat/player evasion!)
       for (const fs of fishSchools) {
         const o = fs.o;
         const dDock = hypot(o.dockX - refX, o.dockZ - refZ);
         if (dDock > 95) { fs.mesh.visible = false; continue; }
         fs.mesh.visible = true;
 
-        for (let i = 0; i < fs.fishes.length; i++) {
-          const f = fs.fishes[i];
-          const prevX = f.cx + cos(f.orbAng) * f.rx;
-          const prevZ = f.cz + sin(f.orbAng) * f.rz;
-          const dB = hypot(prevX - boatX, prevZ - boatZ);
-          const dart = dB < 6.5 ? 2.1 : 1.0;
+        const list = fs.fishes;
+        const nF = list.length;
+        for (let i = 0; i < nF; i++) {
+          const f = list[i];
+          let sepX = 0, sepZ = 0, aliX = 0, aliZ = 0, cohX = 0, cohZ = 0, nei = 0;
+          for (let j = 0; j < nF; j++) {
+            if (i === j) continue;
+            const fj = list[j];
+            const dx = fj.px - f.px, dz = fj.pz - f.pz;
+            const d2 = dx * dx + dz * dz;
+            if (d2 > 14.0 || d2 < 1e-5) continue;
+            nei++;
+            aliX += fj.vx; aliZ += fj.vz;
+            cohX += fj.px; cohZ += fj.pz;
+            if (d2 < 1.35) {
+              const inv = 1 / Math.sqrt(d2);
+              sepX -= dx * inv;
+              sepZ -= dz * inv;
+            }
+          }
+          let ax = sepX * 1.45, az = sepZ * 1.45;
+          if (nei > 0) {
+            ax += (aliX / nei - f.vx) * 0.85 + (cohX / nei - f.px) * 0.36;
+            az += (aliZ / nei - f.vz) * 0.85 + (cohZ / nei - f.pz) * 0.36;
+          }
+          // Soft gentle tether back to dock deep-water basin
+          const hdx = f.cx - f.px, hdz = f.cz - f.pz;
+          const hd = hypot(hdx, hdz);
+          if (hd > f.maxR * 0.72) {
+            const pull = (hd - f.maxR * 0.72) * 0.55;
+            ax += (hdx / max(0.01, hd)) * pull;
+            az += (hdz / max(0.01, hd)) * pull;
+          }
+          // Evade boat hull & nearby wading/swimming player
+          let dart = 1.0;
+          const bdx = f.px - boatX, bdz = f.pz - boatZ, bd = hypot(bdx, bdz);
+          if (bd < 7.0 && bd > 0.05) {
+            const push = (1 - bd / 7.0) * 5.5;
+            ax += (bdx / bd) * push; az += (bdz / bd) * push; dart = 2.0;
+          }
+          const pdx = f.px - refX, pdz = f.pz - refZ, pd = hypot(pdx, pdz);
+          if (pd < 4.5 && pd > 0.05) {
+            const push = (1 - pd / 4.5) * 3.8;
+            ax += (pdx / pd) * push; az += (pdz / pd) * push; dart = max(dart, 1.65);
+          }
+          // Tiny organic wander swirl so schools never stall
+          const wAng = time * 0.7 + f.bobPh;
+          ax += cos(wAng) * 0.28; az += sin(wAng) * 0.28;
 
-          f.orbAng += f.dir * f.spd * dart * dt;
-          const wobble = sin(time * 0.9 + f.bobPh) * 0.42;
-          const nfx = f.cx + cos(f.orbAng) * (f.rx + wobble);
-          const nfz = f.cz + sin(f.orbAng) * (f.rz + wobble);
-          const wy = wave(nfx, nfz);
-          // Stay calmly submerged down in the deep dock water
+          f.vx += ax * dt; f.vz += az * dt;
+          const sp = hypot(f.vx, f.vz) || 0.01;
+          const tgtSp = f.spd * dart;
+          const blendSp = sp + (tgtSp - sp) * min(1, dt * 3.5);
+          f.vx = (f.vx / sp) * blendSp;
+          f.vz = (f.vz / sp) * blendSp;
+          f.px += f.vx * dt;
+          f.pz += f.vz * dt;
+
+          const wy = wave(f.px, f.pz);
           const fy = min(wy - 0.36, wy + f.depth + sin(time * 1.1 + f.bobPh) * 0.07);
-
-          _dum.position.set(nfx - o.x, fy, nfz - o.z);
-          _dum.rotation.set(0, atan2(nfx - prevX, nfz - prevZ), 0, 'YXZ');
+          _dum.position.set(f.px - o.x, fy, f.pz - o.z);
+          _dum.rotation.set(0, atan2(f.vx, f.vz), 0, 'YXZ');
           _dum.scale.setScalar(f.scale);
           _dum.updateMatrix();
           fs.mesh.setMatrixAt(i, _dum.matrix);

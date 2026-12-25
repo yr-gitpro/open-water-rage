@@ -23,17 +23,6 @@ export function createPropKit({
   const canopyCreamM = M('#f0eadc', 0.84, 0.0, { side: T.DoubleSide });
   const canopyRedM = M('#c83e24', 0.84, 0.0, { side: T.DoubleSide });
   const signMats = [];
-  const lampConeG = new T.ConeGeometry(0.95, 1.55, 12, 1, true);
-  lampConeG.translate(0, -0.78, 0);
-  const lampConeM = new T.MeshBasicMaterial({
-    color: lin('#ffcb7a'),
-    transparent: true,
-    opacity: 0,
-    blending: T.AdditiveBlending,
-    depthWrite: false,
-    side: T.DoubleSide,
-    fog: false,
-  });
 
   // Bottle translucent glass materials
   const glassGrnM = PM('#185e32', 0.08, 0.05, { transparent: true, opacity: 0.86 });
@@ -892,17 +881,11 @@ export function createPropKit({
     b.position.set(0, -cordLen - 0.11, 0);
     b.userData.own = true;
     g.add(b);
-    const cone = new T.Mesh(lampConeG, lampConeM);
-    cone.position.set(0, -cordLen - 0.10, 0);
-    cone.renderOrder = 3;
-    cone.userData.keepSeparate = true;
-    g.add(cone);
     par.add(g);
   }
 
   function setNightGlow(nt, dsk) {
     const k = Math.min(1, nt * 1.15 + dsk * 1.6);
-    lampConeM.opacity = k * 0.13;
     const em = 0.16 + k * 0.95;
     for (let i = 0; i < signMats.length; i++) signMats[i].emissiveIntensity = em;
   }
