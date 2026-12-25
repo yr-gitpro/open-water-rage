@@ -783,7 +783,7 @@ const awningM=M('#ffffff',.76,0,{map:awningTex,side:T.DoubleSide});
 const stoneM=M('#ffffff',.90,0,{map:stoneTex,normalMap:stoneNormal,normalScale:new T.Vector2(.85,.85)});
 /* world-space beach sand: fine grain, tonal patches, mineral specks, shell flecks, wind ripples */
 const noiseT=(()=>{const d=new Uint8Array(262144);for(let i=0;i<d.length;i++)d[i]=random()*256;const t=new T.DataTexture(d,256,256,T.RGBAFormat);t.wrapS=t.wrapT=T.RepeatWrapping;t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=8;t.needsUpdate=true;return t;})();
-function sandShade(sh,P){
+function sandShade(sh,P,flatExpr='0.'){
  sh.uniforms.nT={value:noiseT};
  sh.uniforms.uSandH=uSandH;
  sh.uniforms.uSunDir=U.sun;
@@ -795,13 +795,14 @@ function sandShade(sh,P){
  vec2 sp=${P}.xz;float sd=length(vViewPosition),sUltra=1.-smoothstep(1.2,11.,sd),sf=1.-smoothstep(4.5,24.,sd),sm=1.-smoothstep(16.,56.,sd);
  float sw=(1.-smoothstep(0.,.05,vColor.g-vColor.r))*smoothstep(.07,.13,vColor.r-vColor.b);
  float dryZone=smoothstep(.32,.76,${P}.y);
- /* Crisp close-up 1.45m world tiling for fine wind micro-ripples & razor-sharp millimeter quartz grains! */
+ float flt=clamp(${flatExpr},0.,1.);
+ /* Fine 1.45m world tiling wind ripples, smoothly flattened wherever a hull/keel compacts the sand! */
  vec2 sUv=sp/1.45;
  float pomH=texture2D(uSandH,sUv).r;
  float pomShadow=1.;
  if(sw>.05&&sf>.02){
   vec3 vWorld=normalize(cameraPosition-${P});
-  vec2 pDir=(vWorld.xz/max(.30,abs(vWorld.y)))*.026*sf*dryZone;
+  vec2 pDir=(vWorld.xz/max(.30,abs(vWorld.y)))*.020*sf*dryZone*(1.-flt*.92);
   float layerD=1./6.,curD=0.,curH=pomH;
   vec2 curUv=sUv;
   for(int pi=0;pi<6;pi++){
@@ -811,33 +812,37 @@ function sandShade(sh,P){
    curD+=layerD;
   }
   sUv=curUv;pomH=curH;
-  /* Grazing low-angle sun self-shadowing across fine wind ripples (like ref photos 3 & 4!) */
-  vec2 lStep=(uSunDir.xz/max(.18,uSunDir.y))*.042*dryZone;
+  /* Softened natural raking self-shadowing (zero harsh dark zebra stripes) */
+  vec2 lStep=(uSunDir.xz/max(.18,uSunDir.y))*.034*dryZone;
   float hL1=texture2D(uSandH,sUv+lStep*.45).r;
   float hL2=texture2D(uSandH,sUv+lStep).r;
-  float occ=clamp(max(hL1-pomH,hL2-pomH)*2.8,0.,.58);
-  pomShadow=1.-occ*(1.-uNt*.7)*sf;
+  float occ=clamp(max(hL1-pomH,hL2-pomH)*1.45,0.,.32);
+  pomShadow=1.-occ*(1.-uNt*.7)*sf*(1.-flt*.94);
  }
- /* Warm natural coastal sand color + multi-frequency ultra-fine quartz/mica/shell grains! */
+ /* Warm natural coastal sand color + multi-frequency quartz/mica/shell grains (kept inside trough!) */
  vec3 sc=vColor.rgb*vec3(.92,.88,.82)*mix(.64,1.,dryZone);
  sc*=.88+.16*sN(sp*.7)+.10*sN(sp*4.5);
- sc*=mix(.82,1.09,pomH)*pomShadow;
+ float ripH=mix(pomH,.56,flt*.92);
+ sc*=mix(.90,1.06,ripH)*pomShadow;
+ /* Freshly compacted subsurface sand inside carved boat trough reads subtly damp & dense */
+ sc*=1.-flt*.12;
  float gUltra=sN(sp*460.),gFine=sN(sp*195.),gMed=sN(sp*68.);
- sc*=1.+(gUltra-.5)*.34*sUltra+(gFine-.5)*.32*sf+(gMed-.5)*.18*sm;
+ sc*=1.+(gUltra-.5)*.30*sUltra+(gFine-.5)*.28*sf+(gMed-.5)*.16*sm;
  float sk=sN(sp*240.);
- sc*=1.-.42*step(.93,sk)*sUltra;
- sc=mix(sc,vec3(.96,.92,.84),.65*step(sk,.045)*sUltra);
+ sc*=1.-.36*step(.93,sk)*sUltra;
+ sc=mix(sc,vec3(.96,.92,.84),.58*step(sk,.045)*sUltra);
  diffuseColor.rgb=mix(diffuseColor.rgb,diffuse*sc,sw);`)
  .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
  float epsH=.009;
  float hX=texture2D(uSandH,sUv+vec2(epsH,0.)).r-texture2D(uSandH,sUv-vec2(epsH,0.)).r;
  float hZ=texture2D(uSandH,sUv+vec2(0.,epsH)).r-texture2D(uSandH,sUv-vec2(0.,epsH)).r;
- float reliefAmp=(.92*dryZone+.16)*sw*sm;
- vec2 microG=(vec2(sN(sp*320.),sN(sp*320.+41.7))-.5)*.78*sUltra+(vec2(sN(sp*140.),sN(sp*140.+19.3))-.5)*.42*sf;
- vec2 sg=vec2(hX,hZ)*reliefAmp*3.1+microG*sw;
+ float reliefAmp=(.72*dryZone+.14)*sw*sm*(1.-flt*.92);
+ vec2 microG=(vec2(sN(sp*320.),sN(sp*320.+41.7))-.5)*(.68*(1.-flt*.45))*sUltra+(vec2(sN(sp*140.),sN(sp*140.+19.3))-.5)*(.36*(1.-flt*.55))*sf;
+ vec2 sg=vec2(hX,hZ)*reliefAmp*1.75+microG*sw;
  normal=normalize(normal-(viewMatrix*vec4(sg.x,0.,sg.y,0.)).xyz);`)
  .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
- roughnessFactor=mix(roughnessFactor,.11,sw*(1.-dryZone));`)
+ roughnessFactor=mix(roughnessFactor,.11,sw*(1.-dryZone));
+ roughnessFactor=mix(roughnessFactor,.78,sw*flt*.45);`)
  .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
  if(sw>.1&&sf>.04&&uNt<.5){
   vec3 vW2=normalize(cameraPosition-${P});
@@ -845,7 +850,7 @@ function sandShade(sh,P){
   float sparkSeed=fract(sin(dot(floor(sp*180.),vec2(127.1,311.7)))*43758.5453);
   float viewGlint=fract(sin(dot(floor(sp*180.)+floor(vW2.xz*14.),vec2(269.5,183.3)))*43758.5453);
   float glt=step(.985,sparkSeed)*step(.84,viewGlint)*sUltra*dryZone*(1.-uNt*2.);
-  /* Warm golden-hour raking sun sheen across smooth wet/damp shoreline sand (like ref photo 5!) */
+  /* Warm golden-hour raking sun sheen across smooth wet/damp shoreline sand */
   vec3 hVec=normalize(vW2+uSunDir);
   float lowSun=clamp(1.-uSunDir.y*1.75,0.,1.);
   float wetSheen=pow(max(dot(vec3(0.,1.,0.),hVec),0.),26.)*(1.-dryZone)*.48*(.35+.65*lowSun)*(1.-uNt*2.);
@@ -6034,21 +6039,21 @@ function stepCharEnvInteract(idx,o,active,dt,isAir){
 const dum=new T.Object3D();dum.rotation.order='YXZ';
 function decals(geo,mat,n){const m=new T.InstancedMesh(geo,mat,n);dum.scale.set(0,0,0);dum.updateMatrix();for(let i=0;i<n;i++){m.setMatrixAt(i,dum.matrix);m.setColorAt(i,new T.Color(1,1,1));}m.frustumCulled=false;m.receiveShadow=true;m.userData.i=0;m.userData.die=new Array(n).fill(Infinity);scene.add(m);return m;}
 function stamp(m,x,y,z,rx,ry,rz,sx,sz,wet){const i=m.userData.i++%m.count;dum.position.set(x,y,z);dum.rotation.set(rx,ry,rz);dum.scale.set(sx,1,sz);dum.updateMatrix();m.userData.die[i]=wet?time+7+random()*5:Infinity;m.setMatrixAt(i,dum.matrix);m.setColorAt(i,new T.Color().setScalar(wet?.65:1));m.instanceMatrix.needsUpdate=m.instanceColor.needsUpdate=true;}
-const clods=decals((()=>{const g=new T.DodecahedronGeometry(.075,0);g.scale(1.2,.34,1.0);return g;})(),new T.MeshStandardMaterial({color:lin('#d4bc88'),map:sandTex,roughness:1}),700);
-/* deformable sand: a fine height-field that follows you and keeps what presses into it */
+const clods=decals((()=>{const g=new T.DodecahedronGeometry(.07,0);g.scale(.95,.26,.90);return g;})(),new T.MeshStandardMaterial({color:lin('#d8c08e'),map:sandTex,roughness:1}),700);
+/* deformable sand: a fine 3D height-field that follows you, casts/receives real shadows & flattens wind ripples inside carved troughs */
 const DN=181,DC=.085,DH=90,DL=46,NN=DN*DN;
 function setAttrRange(attr,offset,count){if(attr.clearUpdateRanges){attr.clearUpdateRanges();if(count!==-1)attr.addUpdateRange(offset,count);}else if(attr.updateRange){attr.updateRange.offset=offset;attr.updateRange.count=count;}}
-let defD=new Float32Array(NN),ox=1e9,oz=1e9,slump=0,tideT=0,r0=DN,r1=-1;
+let defD=new Float32Array(NN),defF=new Float32Array(NN),ox=1e9,oz=1e9,slump=0,tideT=0,r0=DN,r1=-1;
 const defB=new Float32Array(NN),defC=new Float32Array(NN*3),dP=new Float32Array(NN*3),dN=new Float32Array(NN*3),dK=new Float32Array(NN*3),dU=new Float32Array(NN*2),dA=new Float32Array(NN),dG=new T.BufferGeometry(),uDay={value:1};
-for(const[n,a,s]of[['position',dP,3],['normal',dN,3],['color',dK,3],['uv',dU,2],['al',dA,1]])dG.setAttribute(n,new T.BufferAttribute(a,s));
+for(const[n,a,s]of[['position',dP,3],['normal',dN,3],['color',dK,3],['uv',dU,2],['al',dA,1],['flatSand',defF,1]])dG.setAttribute(n,new T.BufferAttribute(a,s));
 {const ix=[];for(let j=0;j<DN-1;j++)for(let i=0;i<DN-1;i++){const q=j*DN+i,r=q+DN;ix.push(q,r,q+1,q+1,r,r+1);}dG.setIndex(ix);}
 const dM=isleMat.clone();dM.transparent=true;dM.depthWrite=false;dM.polygonOffset=true;dM.polygonOffsetFactor=-1;dM.polygonOffsetUnits=-1;
 dM.onBeforeCompile=sh=>{sh.uniforms.uDay=uDay;
- sh.vertexShader='attribute float al;varying float vAl;varying vec3 vW;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvAl=al;vW=(modelMatrix*vec4(position,1.)).xyz;');
- sh.fragmentShader='uniform float uDay;varying float vAl;varying vec3 vW;\n'+sh.fragmentShader
+ sh.vertexShader='attribute float al,flatSand;varying float vAl,vFlat;varying vec3 vW;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvAl=al;vFlat=flatSand;vW=(modelMatrix*vec4(position,1.)).xyz;');
+ sh.fragmentShader='uniform float uDay;varying float vAl,vFlat;varying vec3 vW;\n'+sh.fragmentShader
  .replace('#include <color_fragment>','#include <color_fragment>\nfloat gh=fract(sin(dot(floor(vW.xz*56.),vec2(12.9898,78.233)))*43758.5453);float nf=1.-smoothstep(6.,24.,length(vViewPosition));float wf=1.-smoothstep(.16,.68,vW.y);diffuseColor.rgb*=(1.+(gh-.5)*.05*nf)*(1.-.30*wf);diffuseColor.a*=vAl;if(diffuseColor.a<.01)discard;')
  .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.18,wf);')
- .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance+=vec3(step(.998,gh)*nf*(1.-wf)*.22*uDay);');sandShade(sh,'vW');};
+ .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance+=vec3(step(.998,gh)*nf*(1.-wf)*.22*uDay);');sandShade(sh,'vW','vFlat');};
 let sandHasVis=false;
 const sandMesh=new T.Mesh(dG,dM);sandMesh.visible=false;sandMesh.receiveShadow=true;sandMesh.frustumCulled=false;scene.add(sandMesh);
 /* Organic foot-worn beach hollows & wind-sculpted crests */
@@ -6057,7 +6062,7 @@ const ripple=(x,z,y=.6)=>{
  if(dry<.01)return .002*sin(x*1.2+z*.7);
  const h1=noise(x*.55+11.3,z*.55-7.1)-.5;
  const h2=noise(x*1.45-4.2,z*1.45+9.6)-.5;
- return (h1*.048+h2*.022)*dry;};
+ return (h1*.034+h2*.014)*dry;};
 /* exact height of the island's render mesh, so the fine sand sits flush on it */
 function meshY(o,x,z){
  const g=o.gridY||(o.gridY=new Float32Array(129*41).map((_,k)=>{const a=(k%129)/128*2*PI,rr=(k/129|0)/40*1.38*edge(o,a);return ground(o,o.x+cos(a)*rr,o.z+sin(a)*rr);}));
@@ -6066,7 +6071,8 @@ function meshY(o,x,z){
  return f+h<1?g[q]+f*(g[q+1]-g[q])+h*(g[q+129]-g[q]):g[q+130]+(1-f)*(g[q+129]-g[q+130])+(1-h)*(g[q+1]-g[q+130]);}
 function sandCentre(x,z){
  if(hypot(x-ox-DH*DC,z-oz-DH*DC)<3.8)return;
- const nx=Math.round(x/DC-DH)*DC,nz=Math.round(z/DC-DH)*DC,si=Math.round((nx-ox)/DC),sj=Math.round((nz-oz)/DC),old=defD;ox=nx;oz=nz;defD=new Float32Array(NN);
+ const nx=Math.round(x/DC-DH)*DC,nz=Math.round(z/DC-DH)*DC,si=Math.round((nx-ox)/DC),sj=Math.round((nz-oz)/DC),old=defD,oldF=defF;ox=nx;oz=nz;defD=new Float32Array(NN);defF=new Float32Array(NN);
+ dG.attributes.flatSand.array=defF;
  const L=[],col=new T.Color();
  for(let b=0;b<DL;b++)for(let a=0;a<DL;a++){const wx=ox+a*4*DC,wz=oz+b*4*DC,o=near.find(o=>shoreOf(o,wx,wz)<4),y=o?meshY(o,wx,wz):-1;
   col.copy(wet).lerp(sand,clamp((y-.05)*1.5,0,1)).multiplyScalar(.86+.26*noise(wx*.38,wz*.38));L.push([y,col.r,col.g,col.b]);}
@@ -6074,32 +6080,43 @@ function sandCentre(x,z){
  for(let j=0;j<DN;j++)for(let i=0;i<DN;i++){const k=j*DN+i,a=min(DL-2,i>>2),b=min(DL-2,j>>2),f=i/4-a,h=j/4-b,q=b*DL+a,wx=ox+i*DC,wz=oz+j*DC;
   const mix=c=>(L[q][c]*(1-f)+L[q+1][c]*f)*(1-h)+(L[q+DL][c]*(1-f)+L[q+DL+1][c]*f)*h;
   const y=defB[k]=mix(0);defC[k*3]=mix(1);defC[k*3+1]=mix(2);defC[k*3+2]=mix(3);
-  const oi=i+si,oj=j+sj;defD[k]=oi>=0&&oj>=0&&oi<DN&&oj<DN?old[oj*DN+oi]:ripple(wx,wz,y);
+  const oi=i+si,oj=j+sj,keep=oi>=0&&oj>=0&&oi<DN&&oj<DN;
+  defD[k]=keep?old[oj*DN+oi]:ripple(wx,wz,y);
+  defF[k]=keep?oldF[oj*DN+oi]:0;
   dP[k*3]=wx;dP[k*3+2]=wz;dU[k*2]=wx/4.5;dU[k*2+1]=wz/4.5;
-  const av=clamp((1-max(abs(i-DH),abs(j-DH))/DH)*5,0,1)*clamp((y-.02)*6,0,1)*clamp((1.6-y)*3,0,1);dA[k]=av;if(av>.01)anyVis=true;}
+  const av=clamp((1-max(abs(i-DH),abs(j-DH))/DH)*5,0,1)*clamp((y-.02)*6,0,1)*clamp((2.6-y)*2.0,0,1);dA[k]=av;if(av>.01)anyVis=true;}
  sandHasVis=anyVis;sandMesh.visible=anyVis;
- if(anyVis){for(const n of['position','uv','al']){setAttrRange(dG.attributes[n],0,-1);dG.attributes[n].needsUpdate=true;}r0=0;r1=DN-1;}else{r0=DN;r1=-1;}}
-/* press a shape into the sand (negative depth heaps it up); displaced sand forms a rim */
+ if(anyVis){for(const n of['position','uv','al','flatSand']){setAttrRange(dG.attributes[n],0,-1);dG.attributes[n].needsUpdate=true;}r0=0;r1=DN-1;}else{r0=DN;r1=-1;}}
+/* press a shape into the sand (clamped above -0.102m so sculpted troughs NEVER clip underneath the base island mesh!) */
 function press(x,z,yaw,hw,hl,depth,vee){
- const fx=sin(yaw),fz=cos(yaw),R=max(hw,hl)*1.5,a=max(1,(x-R-ox)/DC|0),b=max(1,(z-R-oz)/DC|0),c=min(DN-2,(x+R-ox)/DC+1|0),d=min(DN-2,(z+R-oz)/DC+1|0);
+ const fx=sin(yaw),fz=cos(yaw),R=max(hw,hl)*1.65,a=max(1,(x-R-ox)/DC|0),b=max(1,(z-R-oz)/DC|0),c=min(DN-2,(x+R-ox)/DC+1|0),d=min(DN-2,(z+R-oz)/DC+1|0);
  for(let j=b;j<=d;j++)for(let i=a;i<=c;i++){const dx=ox+i*DC-x,dz=oz+j*DC-z,u=(dx*fz-dz*fx)/hw,v=(dx*fx+dz*fz)/hl,r=hypot(u,v),k=j*DN+i;
-  if(r<1){const t=-depth*(vee?1-abs(u):Math.sqrt(1-r*r));defD[k]=depth>0?min(defD[k],t):max(defD[k],t);}
-  else if(r<1.65&&depth>0&&defD[k]>-.025)defD[k]=max(defD[k],depth*.62*sin(((r-1)/.65)*PI));}
+  if(r<1){
+   const t=depth>0?max(-.102,-depth*(vee?1-abs(u)*.82:Math.sqrt(1-r*r))):-depth*Math.sqrt(1-r*r);
+   defD[k]=depth>0?min(defD[k],t):max(defD[k],t);
+   if(vee){const fl=clamp(1-max(0,r-.72)/.28,0,1);if(fl>defF[k])defF[k]=fl;}
+   else if(depth>.015){const fl=clamp((1-r)*1.4,0,.85);if(fl>defF[k])defF[k]=fl;}
+  }else if(r<1.58&&depth>0&&defD[k]>-.02){
+   const bermW=sin(((r-1)/.58)*PI);
+   defD[k]=min(.145,max(defD[k],depth*.95*bermW));
+   if(vee){const fl=bermW*.55;if(fl>defF[k])defF[k]=fl;}
+  }}
  r0=min(r0,b);r1=max(r1,d);slump=18;}
 function sandRefresh(dt){
  /* dry walls slump to their resting angle */
  if(slump>0&&r1>=r0){slump--;for(let j=r0;j<=r1;j++)for(let i=1;i<DN-2;i++){const k=j*DN+i;if(defB[k]<.45)continue;
    for(const n of[k+1,k+DN]){const e=defD[k]-defD[n];if(abs(e)>.055){const m=(e-Math.sign(e)*.055)*.22;defD[k]-=m;defD[n]+=m;}}}}
- /* the swash smooths wet sand back out */
- tideT+=dt;if(tideT>.5){tideT=0;for(let k=0;k<NN;k++)if(defB[k]<.35){const t=ripple(dP[k*3],dP[k*3+2]),e=t-defD[k];if(abs(e)>.004){defD[k]+=e*.1;const j=k/DN|0;r0=min(r0,j);r1=max(r1,j);}}}
+ /* the swash smooths wet sand & flattened hull tracks back out */
+ tideT+=dt;if(tideT>.5){tideT=0;for(let k=0;k<NN;k++)if(defB[k]<.35){const t=ripple(dP[k*3],dP[k*3+2]),e=t-defD[k];if(abs(e)>.004||defF[k]>.01){defD[k]+=e*.1;defF[k]*=.9;const j=k/DN|0;r0=min(r0,j);r1=max(r1,j);}}}
  if(r1<r0)return;
  const a=max(0,r0-1),b=min(DN-1,r1+1);
  for(let j=a;j<=b;j++)for(let i=0;i<DN;i++){const k=j*DN+i,l=i?k-1:k,r=i<DN-1?k+1:k,u=j?k-DN:k,d=j<DN-1?k+DN:k;
   dP[k*3+1]=defB[k]+.12+defD[k];
-  const gx=(defB[r]+defD[r]-defB[l]-defD[l])/(2*DC),gz=(defB[d]+defD[d]-defB[u]-defD[u])/(2*DC),q=1/hypot(gx,1,gz),s=1+clamp(defD[k]*2.4,-.28,.16);
+  const gx=(defB[r]+defD[r]-defB[l]-defD[l])/(2*DC),gz=(defB[d]+defD[d]-defB[u]-defD[u])/(2*DC),q=1/hypot(gx,1,gz),s=1+clamp(defD[k]*2.8,-.30,.18)-defF[k]*.08;
   dN[k*3]=-gx*q;dN[k*3+1]=q;dN[k*3+2]=-gz*q;for(let c=0;c<3;c++)dK[k*3+c]=defC[k*3+c]*s;}
  const full=(a===0&&b===DN-1),off=a*DN*3,cnt=(b-a+1)*DN*3;
  for(const n of['position','normal','color']){const t=dG.attributes[n];setAttrRange(t,full?0:off,full?-1:cnt);t.needsUpdate=true;}
+ {const t=dG.attributes.flatSand;setAttrRange(t,full?0:a*DN,full?-1:(b-a+1)*DN);t.needsUpdate=true;}
  r0=DN;r1=-1;}
 let sandSoft=1;
 const sandAt=(x,z)=>{for(const o of near){if(shoreOf(o,x,z)<1.8){const y=ground(o,x,z);return y>-.15&&y<2.6?{o,y}:null;}}return null;};
@@ -6111,18 +6128,13 @@ function stepSand(dt){
  if(mv){
   const d=hypot(S.x-trkX,S.z-trkZ);
   if(d>4){trkX=S.x;trkZ=S.z;}
-  else if(d>=.26){const n=Math.ceil(d/.26),stepL=d/n,wetS=s.y<.45;
-   const segYaw=atan2(S.x-trkX,S.z-trkZ),alongDot=abs(((S.x-trkX)*fx+(S.z-trkZ)*fz)/d);
-   const trkYaw=alongDot>.35?S.h:segYaw,eps=.25;
+  else if(d>=.22){const n=Math.ceil(d/.22),wetS=s.y<.45;
+   /* Carve real 3D hull V-trough + raised outer sand berms directly into sandMesh (real shadows, real sand texture, zero flat decals!) */
    for(let k=1;k<=n;k++){
     const px=trkX+(S.x-trkX)*k/n,pz=trkZ+(S.z-trkZ)*k/n;
-    press(px,pz,S.h,1.32,.44,wetS?.11:.16,true);
-    const gX=(footGround(s.o,px+eps,pz)-footGround(s.o,px-eps,pz))/(2*eps);
-    const gZ=(footGround(s.o,px,pz+eps)-footGround(s.o,px,pz-eps))/(2*eps);
-    const py=sandSurfaceY(s.o,px,pz);
-    tireTracks.stamp(px,py,pz,trkYaw,2.68,stepL*1.48,wetS,3,-gX,1,-gZ);
+    press(px,pz,S.h,1.22,.56,wetS?.082:.102,true);
    }
-   if(random()<d*.8){const q=(random()<.5?-1:1)*(1.06+random()*.32),x=S.x+fz*q,z=S.z-fx*q,c=.5+random()*1.1;stamp(clods,x,sandSurfaceY(s.o,x,z)+.014,z,(random()-.5)*.2,random()*3,(random()-.5)*.2,c,c,wetS);}
+   if(random()<d*.45){const q=(random()<.5?-1:1)*(1.18+random()*.32),x=S.x+fz*q,z=S.z-fx*q,c=.45+random()*.75;stamp(clods,x,sandSurfaceY(s.o,x,z)+.008,z,(random()-.5)*.2,random()*3,(random()-.5)*.2,c,c,wetS);}
    trkX=S.x;trkZ=S.z;}
   for(let i=min(20,sp*.9)*dt*60|0;i>0;i--){const q=random()<.5?-1:1,r=1+random()*2,out=random()*sp*.2*q,along=random()*sp*.35;
    sandGrain(S.x+fx*r+fz*q,s.y+.15,S.z+fz*r-fx*q,fx*along+fz*out,1+random()*sp*.22,fz*along-fx*out,s.y,.052);}
