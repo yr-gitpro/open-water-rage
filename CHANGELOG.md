@@ -4,8 +4,18 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
+## 2026-12-25 — Speed-scaled boat sand gouge, 280 persistent scars & live swash-only fade (PR #15)
+- **Branch:** `fix/speed-sand-damage-swash-fade` (auto-merged to `main`)
+- **What changed:**
+  - `src/game/openWater.js`:
+    - **Fixed mid-beach trough cutoff:** Raised `boatScars` ring buffer from `72 → 280` slots (spacing `0.22 → 0.28 m`, keeping up to **`~78 m`** of continuous boat trail instead of clipping at `~15 m`!), added a `0.35 s` `offSandT` grace window so brief bounces never break the trail, and gently rounded the deep-V hull profile (`1 - (|u|*0.72 + u²*0.28)`).
+    - **Speed-dependent sand damage:** Scaled gouge depth (`dep`), hull width (`1.05..1.32 m`), outer berm height (`0.48..1.12×`), bow berm push, flying sand grains, and clods smoothly by `impactF = clamp(sqrt(max(0, sp - 0.05) / 14), 0.16, 1)` — slow manual pushes skim a shallow trough while high-speed beach slams carve deep channels with tall outer sand banks.
+    - **Real-life swash-only slow erosion:** Dry sand troughs and footprints above wave reach **never fade back**. Only vertices, `boatScars` (`wash`), and `fpMesh` footprints actively touched by live **`swashAt(o0, x, z).active`** waves slowly erode (`0.014` per `1 s` for sand/scars, `0.012` per `0.5 s` for footprints — ~1–3 minutes of lapping waves, just like real beaches).
+- **Why:** Screenshot showed the boat trough cutting off sharply at ~`15 m` (the old `72`-scar cap), carving max depth even on slow pushes, and erasing tracks uniformly below `defB < 0.24` instead of only where shore water actually hits.
+
 ## 2026-12-25 — Smooth walking camera & eliminate screen vibration (PR #14)
-- **Branch:** `fix/smooth-walking-camera-bob` (auto-merged to `main`)
+- **Commit:** `75b7016` (merged from `fix/smooth-walking-camera-bob`)
+- **Branch:** `main`
 - **What changed:**
   - `src/game/openWater.js`:
     - Added damped vertical camera-target tracking (`footLookY`, reset cleanly on `exitFoot`) so micro-bumps from `sandMesh` ripples, footprint craters, and rock slopes no longer snap `look.y` or camera pitch every step (remains snappy during jumps/airtime).
