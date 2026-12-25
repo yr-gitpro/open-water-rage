@@ -106,13 +106,13 @@ export const WAVE = `uniform vec4 isl[6];uniform float waveStr;uniform float win
 float tsuH(vec2 p,float sh){
  if(uTsunami.w<.05)return 0.;
  float s=dot(p,uTsunami.xy)-uTsunami.z;
- float w=s>0.?exp(-(s*s)/160.):exp(-(s*s)/1650.);
+ float w=s>0.?exp(-(s*s)/460.):exp(-(s*s)/2800.);
  return uTsunami.w*w*smoothstep(-2.,18.,sh);
 }
 vec2 tsuSlope(vec2 p,float sh){
  if(uTsunami.w<.05)return vec2(0.);
  float s=dot(p,uTsunami.xy)-uTsunami.z;
- float k=s>0.?(-2.*s/160.):(-2.*s/1650.);
+ float k=s>0.?(-2.*s/460.):(-2.*s/2800.);
  float h=tsuH(p,sh);
  return uTsunami.xy*(h*k);
 }
@@ -348,7 +348,7 @@ void main(){
  float lip2=smoothstep(0.,.065,d2)*(1.-smoothstep(.16,.44,d2))*swashBand;
  float sheetBehind=smoothstep(.04,.32,d1)*(1.-smoothstep(.55,4.2,d1))*swashBand;
 
- float tsuCrest=smoothstep(.42,.95,vTsu)*(0.65+0.35*n);
+ float tsuCrest=smoothstep(.52,.96,vTsu)*(0.60+0.40*n);
  float mk=clamp(max(max(max(cap,sfRoll),tsuCrest),max(max(wc*1.3,wa*.85),max(max(hullRing*.95,sternChurn),max(max(impR*1.05,impB*1.35),max(footFoam*1.35,footR*.52))))),0.,1.),lace=0.,foam=0.;
  float bub=0.;
  if(dist<240.){
