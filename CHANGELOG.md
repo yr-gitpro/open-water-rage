@@ -4,8 +4,19 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
+## 2026-12-25 — Race island exclusion barrier & interactive nautical chart map (PR #26)
+- **Branch:** `feat/race-island-barrier-and-map` (auto-merged to `main`)
+- **What changed:**
+  - `src/game/openWater.js`:
+    - **Race island keep-out barrier (`RACE_PAD = 9.5 m`):** During `MP.on`, boats smoothly deflect tangentially around islands in open water — zero beaching, zero hull damage (`damageHull` returns `false`), zero Captain ejection, and `enterFoot()` is blocked. `race()` starts every boat undamaged (`hullHp = 100`). Expanded `course()` clearance to `o.r * 1.32 + 34` so gates always spawn in open water.
+    - **Upgraded mini-radar (`#rad`):** Auto-zooms (`290 m` on foot / `650 m` cruising / `980 m` racing), tinted ocean contrast, FOV sight wedge, real `edge()` island coastlines + sandy rims + dashed red race keep-out rings, full dashed race route with numbered gates & finish marker (`F`), directional friend heading arrows, and scale label.
+    - **Interactive full nautical chart (`#map_ov`):** Click/tap mini-radar or press `Tab` (`Esc` closes cleanly before pausing) to open a zoomable/pannable North-Up chart (`320 m – 4.2 km`) rendering every island in view from `spec()` with real coastlines, reef halos, names, piers, shops/chests, full numbered race course, and named friend arrows.
+  - `index.html` & `src/styles/hud.css`: Added `#map_ov` overlay markup/styles and enlarged clickable `#rad` (`126 px` desktop / `100 px` mobile).
+- **Why:** Players shouldn't be able to enter, beach, or crash into islands during races, and the previous tiny flat grey radar lacked coastlines, race routes, auto-zoom, and an expandable map view.
+
 ## 2026-12-25 — Fair clock-synced race start, photo-finish winner & locked level waves/wind (PR #25)
-- **Branch:** `feat/mp-fair-race-waves-wind` (auto-merged to `main`)
+- **Commit:** `9d93698` (merged from `feat/mp-fair-race-waves-wind`)
+- **Branch:** `main`
 - **What changed:**
   - `src/engine/multiplayer.js`: Added RTT-compensated host wall-clock offset (`st: Date.now()` in `pong`, immediate `ping` on peer join, exposed `getHostClockOffset()`), reset cleanly on `leave()`.
   - `src/game/openWater.js` & `src/styles/hud.css`:
