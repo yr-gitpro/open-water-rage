@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { clone as skeletonClone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { loadPrebakedAssets, createCanvasTex } from '../engine/assets.js';
 import { createDRS } from '../engine/drs.js';
 import { mergeStaticIslandMeshes } from '../engine/merge.js';
@@ -325,6 +326,7 @@ const crewWet=[
  {uWetY:{value:-99},uWetAmt:{value:0},wetH:0,uSandDust:{value:0},uBaseY:{value:0}},
  {uWetY:{value:-99},uWetAmt:{value:0},wetH:0,uSandDust:{value:0},uBaseY:{value:0}}
 ];
+let remoteCapTpl=null,remoteCapClips=null;
 const crewFabricNorm=fabricNormal.clone();crewFabricNorm.repeat.set(9,9);crewFabricNorm.needsUpdate=true;
 function enhanceCrewMaterial(m,idx){
  if(!m||m.userData._crewEnh)return;
@@ -464,6 +466,11 @@ function installGLBCrew(gltf,idx,label,quiet){
   standRawPos=V3(seatX-hipW.x,-fy+soleH,0-hipW.z);
   standQuats=standBones.map(b=>b.quaternion.clone());
   standParentInv=standBones.map(b=>{const q=new T.Quaternion();if(b.parent)b.parent.getWorldQuaternion(q);return q.invert();});
+  if(idx===0){
+   const tpl=skeletonClone(raw);
+   tpl.position.copy(standRawPos);
+   remoteCapTpl={raw:tpl,soleH,basePos:standRawPos.clone()};
+  }
   raw.position.copy(tmpRaw);
   _aimBone(armL,foreL,V3(.5,-.86,0));_aimBone(armR,foreR,V3(-.5,-.86,0));
   holder.updateMatrixWorld(true);}
@@ -646,6 +653,7 @@ function tryAttachMoCap(idx=0){
   for(const k of['idle','walk','run'])if(clips[k]){const a=wm.clipAction(clips[k]);a.play();a.setEffectiveWeight(k==='idle'?1:0);acts[k]=a;}
   m.walkMixer=wm;m.mcActs=acts;m.tHipsRestLocal=tHipsRestLocal;
   m.mcIdleW=1;m.mcWalkW=0;m.mcRunW=0;
+  if(idx===0)remoteCapClips=clips;
   console.log('MoCap retargeted (Xbot) idx='+idx+':',Object.keys(clips));
  }catch(e){console.warn('MoCap retarget failed:',e);}}
 const DEFAULT_GLB=[
@@ -5479,25 +5487,86 @@ const ghost=boat.clone();ghost.visible=false;scene.add(ghost);
 const _rPaintCache=new Map();
 const _rSkinM=PM('#d9ad87',.72,0),_rHatM=M('#2d2520',.82,0),_rPantM=M('#2c323b',.88,0),_rDarkM=M('#1d2024',.6,.35);
 function getRemotePaint(colHex){let m=_rPaintCache.get(colHex);if(!m){m=PM(colHex,.25,.2);_rPaintCache.set(colHex,m);}return m;}
+function tintRemoteSuitMat(src,colHex,kind){
+ const m=src.clone();
+ const col=new T.Color(colHex);
+ if(kind==='bottom')col.multiplyScalar(.62);
+ const amt=kind==='top'?.78:.55;
+ m.onBeforeCompile=sh=>{
+  sh.uniforms.uPeerTint={value:col};
+  sh.uniforms.uPeerTintAmt={value:amt};
+  sh.uniforms.uSunColC=U.sunC;
+  sh.uniforms.uNtC=U.night;
+  sh.fragmentShader='uniform vec3 uPeerTint,uSunColC;uniform float uPeerTintAmt,uNtC;\n'+sh.fragmentShader.replace(
+   '#include <color_fragment>',
+   `#include <color_fragment>
+    float pLum=dot(diffuseColor.rgb,vec3(.299,.587,.114));
+    float pMask=${kind==='top'?'1.-smoothstep(.58,.86,pLum)*.68':'1.'};
+    diffuseColor.rgb=mix(diffuseColor.rgb,uPeerTint*(pLum*1.42+.03),uPeerTintAmt*pMask);`
+  ).replace(
+   '#include <emissivemap_fragment>',
+   `#include <emissivemap_fragment>
+    float pRim=pow(1.-clamp(dot(normalize(vNormal),normalize(vViewPosition)),0.,1.),3.8);
+    totalEmissiveRadiance+=diffuseColor.rgb*uSunColC*pRim*(.085*(1.-uNtC*.78));`
+  );
+ };
+ m.customProgramCacheKey=()=>`rmt_suit_p1_${kind}`;
+ m.needsUpdate=true;
+ return m;}
 function makeNameSprite(name,colHex){
- const cv=document.createElement('canvas');cv.width=256;cv.height=56;
+ const cv=document.createElement('canvas');cv.width=256;cv.height=48;
  const cx=cv.getContext('2d');
- cx.fillStyle='rgba(17,18,20,0.72)';cx.beginPath();if(cx.roundRect)cx.roundRect(14,8,228,40,20);else cx.rect(14,8,228,40);cx.fill();
- cx.strokeStyle=colHex;cx.lineWidth=3;cx.stroke();
- cx.fillStyle='#f4f1ea';cx.font='600 22px "JetBrains Mono",monospace';cx.textAlign='center';cx.textBaseline='middle';
- cx.fillText(String(name||'Sailor').slice(0,14),128,29);
+ cx.fillStyle='rgba(17,18,20,0.62)';cx.beginPath();if(cx.roundRect)cx.roundRect(18,8,220,32,16);else cx.rect(18,8,220,32);cx.fill();
+ cx.strokeStyle=colHex;cx.lineWidth=2;cx.stroke();
+ cx.fillStyle='#f4f1ea';cx.font='600 19px "JetBrains Mono",monospace';cx.textAlign='center';cx.textBaseline='middle';
+ cx.fillText(String(name||'Sailor').slice(0,14),128,25);
  const tex=new T.CanvasTexture(cv);tex.minFilter=T.LinearFilter;
  const spr=new T.Sprite(new T.SpriteMaterial({map:tex,transparent:true,depthTest:false}));
- spr.scale.set(3.8,.84,1);spr.renderOrder=6;
+ spr.scale.set(2.35,.44,1);spr.renderOrder=6;
  spr.userData={tex,name,colHex};return spr;}
+function upgradeRemoteRigToGLB(rig){
+ if(rig.isGLB||!remoteCapTpl)return;
+ const model=skeletonClone(remoteCapTpl.raw);
+ model.position.copy(remoteCapTpl.basePos);
+ model.rotation.set(0,0,0);
+ const ownedMats=[];
+ model.traverse(o=>{
+  if(!o.isMesh)return;
+  o.castShadow=o.receiveShadow=true;o.frustumCulled=false;
+  const swap=m=>{
+   if(!m)return m;
+   const nm=(m.name||'').toLowerCase();
+   if(/outfit_top|jacket|shirt|suit|coat/.test(nm)){const cm=tintRemoteSuitMat(m,rig.colHex,'top');ownedMats.push(cm);return cm;}
+   if(/outfit_bottom|pant|trouser/.test(nm)){const cm=tintRemoteSuitMat(m,rig.colHex,'bottom');ownedMats.push(cm);return cm;}
+   return m;
+  };
+  o.material=Array.isArray(o.material)?o.material.map(swap):swap(o.material);
+ });
+ let mixer=null,acts=null;
+ if(remoteCapClips){
+  mixer=new T.AnimationMixer(model);acts={};
+  for(const k of['idle','walk','run']){
+   if(remoteCapClips[k]){const a=mixer.clipAction(remoteCapClips[k]);a.play();a.setEffectiveWeight(k==='idle'?1:0);acts[k]=a;}
+  }
+ }
+ const bDef=BIKE_DEFS[clamp(rig.colorIdx|0,0,BIKE_DEFS.length-1)];
+ const bikeRig=bikeKit.createBicycleRig(bDef,true);
+ bikeRig.root.visible=false;
+ if(bikeRig.kickstand)bikeRig.kickstand.rotation.x=-1.35;
+ rig.cap.add(model);
+ rig.cap.add(bikeRig.root);
+ if(rig.fallbackG){rig.cap.remove(rig.fallbackG);rig.fallbackG.traverse(o=>{if(o.isMesh&&o.geometry)o.geometry.dispose();});rig.fallbackG=null;}
+ rig.glb=model;rig.mixer=mixer;rig.acts=acts;rig.bikeRig=bikeRig;rig.ownedMats=ownedMats;
+ rig.wIdle=1;rig.wWalk=0;rig.wRun=0;rig.wheelRot=0;rig.isGLB=true;}
 function createRemoteRig(name,colorIdx){
  const colHex=PEER_COLORS[clamp(colorIdx|0,0,PEER_COLORS.length-1)];
  const paintM=getRemotePaint(colHex);
  const bt=ghost.clone();bt.visible=false;
  bt.traverse(o=>{if(o.isMesh){if(o.material===white)o.material=paintM;o.castShadow=false;o.receiveShadow=false;}});
  scene.add(bt);
- /* Sleek ~200-tri articulated remote captain rig (zero GLB download, zero mixer CPU overhead!) */
  const cap=new T.Group();cap.rotation.order='YXZ';cap.visible=false;
+ /* Temporary loading silhouette used only during the brief window before readyplayer.me.glb finishes loading */
+ const fallbackG=new T.Group();
  const torso=new T.Mesh(new T.BoxGeometry(.40,.54,.24),paintM);torso.position.y=1.14;
  const head=new T.Mesh(new T.SphereGeometry(.14,10,8),_rSkinM);head.position.y=1.56;
  const brim=new T.Mesh(new T.CylinderGeometry(.22,.22,.025,10),_rHatM);brim.position.y=1.67;
@@ -5506,22 +5575,20 @@ function createRemoteRig(name,colorIdx){
  const armR=new T.Mesh(new T.BoxGeometry(.12,.52,.12),paintM);armR.position.set(-.27,1.14,0);
  const legL=new T.Mesh(new T.BoxGeometry(.14,.74,.14),_rPantM);legL.position.set(.10,.48,0);
  const legR=new T.Mesh(new T.BoxGeometry(.14,.74,.14),_rPantM);legR.position.set(-.10,.48,0);
- /* Lightweight bike silhouette shown only when remote peer rides a bicycle */
- const bikeG=new T.Group();bikeG.visible=false;
- const wGeo=new T.TorusGeometry(.32,.04,6,14);wGeo.rotateY(PI/2);
- const wR=new T.Mesh(wGeo,_rDarkM);wR.position.set(0,.34,-.52);
- const wF=new T.Mesh(wGeo,_rDarkM);wF.position.set(0,.34,.52);
- const bar=new T.Mesh(new T.BoxGeometry(.05,.05,1.08),paintM);bar.position.set(0,.68,0);
- const hbar=new T.Mesh(new T.BoxGeometry(.58,.04,.04),_rDarkM);hbar.position.set(0,.96,.38);
- bikeG.add(wR,wF,bar,hbar);
- cap.add(torso,head,brim,crown,armL,armR,legL,legR,bikeG);
+ fallbackG.add(torso,head,brim,crown,armL,armR,legL,legR);
+ cap.add(fallbackG);
  scene.add(cap);
  const tag=makeNameSprite(name,colHex);tag.visible=false;scene.add(tag);
- return{boat:bt,cap,armL,armR,legL,legR,bikeG,tag,colorIdx,colHex,phase:0,name,bumpCd:0};}
+ const rig={boat:bt,cap,fallbackG,armL,armR,legL,legR,glb:null,mixer:null,acts:null,bikeRig:null,ownedMats:null,isGLB:false,wIdle:1,wWalk:0,wRun:0,wheelRot:0,tag,colorIdx,colHex,phase:0,name,bumpCd:0};
+ if(remoteCapTpl)upgradeRemoteRigToGLB(rig);
+ return rig;}
 function disposeRemoteRig(rig){
  if(!rig)return;
+ if(rig.mixer){rig.mixer.stopAllAction();if(rig.glb)rig.mixer.uncacheRoot(rig.glb);rig.mixer=null;}
  scene.remove(rig.boat);scene.remove(rig.cap);scene.remove(rig.tag);
- rig.cap.traverse(o=>{if(o.isMesh&&o.geometry)o.geometry.dispose();});
+ if(rig.fallbackG)rig.fallbackG.traverse(o=>{if(o.isMesh&&o.geometry)o.geometry.dispose();});
+ /* Dispose only cloned peer suit materials — never shared readyplayer.me.glb buffers/textures! */
+ if(rig.ownedMats)for(const m of rig.ownedMats)m.dispose();
  if(rig.tag.userData&&rig.tag.userData.tex)rig.tag.userData.tex.dispose();
  if(rig.tag.material)rig.tag.material.dispose();}
 const say=m=>{if($('mpm'))$('mpm').textContent=m;};
@@ -5668,32 +5735,66 @@ function netTick(dt){
     }
    }
   }
+  if(!rig.isGLB&&remoteCapTpl)upgradeRemoteRigToGLB(rig);
+  else if(rig.isGLB&&!rig.mixer&&remoteCapClips){
+   const mx=new T.AnimationMixer(rig.glb),acts={};
+   for(const k of['idle','walk','run'])if(remoteCapClips[k]){const a=mx.clipAction(remoteCapClips[k]);a.play();a.setEffectiveWeight(k==='idle'?1:0);acts[k]=a;}
+   rig.mixer=mx;rig.acts=acts;
+  }
   const rOnFoot=(q.flags&FLAG_ON_FOOT)!==0,dCap=hypot(q.px-refX,q.pz-refZ);
   rig.cap.visible=rOnFoot&&dCap<220;
   if(rig.cap.visible){
    rig.cap.position.set(q.px,q.py,q.pz);
    rig.cap.rotation.set(0,q.pyaw,0);
-   rig.bikeG.visible=(q.flags&FLAG_BIKE)!==0;
-   const sp=q.pspd;
-   if(rig.bikeG.visible){
-    rig.legL.rotation.x=-.6+sin(time*sp*1.4)*.35;rig.legR.rotation.x=-.6-sin(time*sp*1.4)*.35;
-    rig.armL.rotation.x=-.95;rig.armR.rotation.x=-.95;
-   }else if((q.flags&FLAG_SWIM)!==0){
-    rig.armL.rotation.x=-1.1+sin(time*4.2)*.55;rig.armR.rotation.x=-1.1-sin(time*4.2)*.55;
-    rig.legL.rotation.x=sin(time*6.2)*.4;rig.legR.rotation.x=-sin(time*6.2)*.4;
-   }else{
-    rig.phase=(rig.phase+dt*clamp(sp*2.1,0,11))%(PI*2);
-    const sw=sp>.25?min(1,sp/4.5)*.58:0;
-    rig.legL.rotation.x=sin(rig.phase)*sw;rig.legR.rotation.x=-sin(rig.phase)*sw;
-    rig.armL.rotation.x=-sin(rig.phase)*sw*.85;rig.armR.rotation.x=sin(rig.phase)*sw*.85;
+   const isBike=(q.flags&FLAG_BIKE)!==0,isSwim=(q.flags&FLAG_SWIM)!==0,sp=q.pspd;
+   if(rig.isGLB){
+    rig.bikeRig.root.visible=isBike;
+    const bp=remoteCapTpl.basePos;
+    if(isBike){
+     rig.wheelRot+=(sp*dt)/BIKE_GEO.WHEEL_R;
+     if(rig.bikeRig.rearWheel)rig.bikeRig.rearWheel.rotation.x=rig.wheelRot;
+     if(rig.bikeRig.frontWheel)rig.bikeRig.frontWheel.rotation.x=rig.wheelRot;
+     if(rig.bikeRig.crankGrp)rig.bikeRig.crankGrp.rotation.x=rig.wheelRot*.45;
+     rig.glb.position.set(bp.x,bp.y+.01,bp.z-.24);
+     rig.glb.rotation.set(.24,0,0);
+    }else if(isSwim){
+     rig.glb.position.set(bp.x,bp.y-.18+sin(time*2.6)*.05,bp.z);
+     rig.glb.rotation.set(sp>.4?1.05:.25,0,0);
+    }else{
+     rig.glb.position.copy(bp);
+     rig.glb.rotation.set(0,0,0);
+    }
+    if(rig.mixer&&rig.acts){
+     const kMix=min(1,dt*8);
+     const tRun=(isSwim&&sp>.35)||(!isBike&&sp>3.9)?1:0;
+     const tWalk=!tRun&&!isBike&&sp>.35?1:0;
+     const tIdle=!tWalk&&!tRun?1:0;
+     rig.wIdle+=(tIdle-rig.wIdle)*kMix;
+     rig.wWalk+=(tWalk-rig.wWalk)*kMix;
+     rig.wRun+=(tRun-rig.wRun)*kMix;
+     if(rig.acts.idle)rig.acts.idle.setEffectiveWeight(rig.wIdle);
+     if(rig.acts.walk){rig.acts.walk.setEffectiveWeight(rig.wWalk);rig.acts.walk.timeScale=clamp(sp/1.65,.65,1.45);}
+     if(rig.acts.run){rig.acts.run.setEffectiveWeight(rig.wRun);rig.acts.run.timeScale=isSwim?.85:clamp(sp/4.8,.78,1.38);}
+     rig.mixer.update(dt);
+    }
+   }else if(rig.fallbackG){
+    if(isSwim){
+     rig.armL.rotation.x=-1.1+sin(time*4.2)*.55;rig.armR.rotation.x=-1.1-sin(time*4.2)*.55;
+     rig.legL.rotation.x=sin(time*6.2)*.4;rig.legR.rotation.x=-sin(time*6.2)*.4;
+    }else{
+     rig.phase=(rig.phase+dt*clamp(sp*2.1,0,11))%(PI*2);
+     const sw=sp>.25?min(1,sp/4.5)*.58:0;
+     rig.legL.rotation.x=sin(rig.phase)*sw;rig.legR.rotation.x=-sin(rig.phase)*sw;
+     rig.armL.rotation.x=-sin(rig.phase)*sw*.85;rig.armR.rotation.x=sin(rig.phase)*sw*.85;
+    }
    }
   }
-  const tx=rOnFoot?q.px:q.bx,ty=(rOnFoot?q.py+2.45:g.y+2.5),tz=rOnFoot?q.pz:q.bz;
+  const tx=rOnFoot?q.px:q.bx,ty=(rOnFoot?q.py+2.08:g.y+2.35),tz=rOnFoot?q.pz:q.bz;
   const td=hypot(tx-refX,tz-refZ);
   rig.tag.visible=td<320;
   if(rig.tag.visible){
    rig.tag.position.set(tx,ty,tz);
-   const sc=clamp(1+td*.009,1,3.2);rig.tag.scale.set(3.4*sc,.74*sc,1);
+   const sc=clamp(.32+td*.014,.32,1.65);rig.tag.scale.set(2.35*sc,.44*sc,1);
   }
  }}
 function savedMpName(){try{return localStorage.getItem('ow-mp-name')||'';}catch(e){return'';}}

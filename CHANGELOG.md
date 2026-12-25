@@ -4,8 +4,20 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
+## 2026-12-25 — High-poly Captain GLB remote players, real bikes & compact nametags (PR #19)
+- **Branch:** `feat/mp-highpoly-remote-captains` (auto-merged to `main`)
+- **What changed:**
+  - `src/game/openWater.js`:
+    - Replaced the blocky placeholder box remote character with a **`SkeletonUtils.clone()`** of the already-loaded **Ready Player Me Captain GLB** (`readyplayer.me.glb`, zero extra network fetches, shared geometry/textures, lazy-built only while remote peers are connected).
+    - Reused the retargeted **`Xbot.glb` MoCap clips (`idle`, `walk`, `run`)** via a per-peer `AnimationMixer` with smooth speed-scaled cross-fading, swimming forward pitch/kick, and shadow casting.
+    - Added luminance-preserving **`tintRemoteSuitMat()`** (`Wolf3D_Outfit_Top` & `Wolf3D_Outfit_Bottom` only) so each friend wears a crisp tailored suit matching their boat livery while keeping real skin, beard, eyes, white shirt, rose lapel, hat & leather shoes untouched.
+    - Upgraded the remote bicycle from boxy toruses to a real **`bikeKit.createBicycleRig(BIKE_DEFS[colorIdx])`** with spinning spoked wheels & crankset.
+    - Shrunk floating overhead nametag (`256×48`, `sc = clamp(.32 + td*.014, .32, 1.65)`, `2.35×0.44` base) so close-up labels stay compact and readable instead of filling the screen.
+- **Why:** Screenshots showed `sk spartan` connecting live over phone hotspot, but rendered as a low-poly orange box figure with a giant screen-filling nametag.
+
 ## 2026-12-25 — Supabase Realtime v2 binary relay + WebRTC hybrid for mobile hotspots (PR #18)
-- **Branch:** `feat/mp-supabase-relay-hybrid` (auto-merged to `main`)
+- **Commit:** `842c340` (merged from `feat/mp-supabase-relay-hybrid`)
+- **Branch:** `main`
 - **What changed:**
   - Provisioned dedicated free-tier Supabase project **`open-water-mp`** (`pzasjxzbhrtywwyxegnm`, `ap-south-1` Mumbai; zero DB tables, ephemeral Broadcast & Presence only, existing `mediflow` untouched).
   - `src/engine/multiplayer.js`:
