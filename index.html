@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Open Water — RAGE Edition</title>
+<meta name="claude:search" content="Open Water is an open-world speedboat game on an endless ocean. Steer a deep-V boat over swells, jump waves, find islands and collect glowing beacons under day, sunset and night skies. Keyboard or touch controls; a 3D boating and exploration game.">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+</head><body>
+<div class="grain"></div>
+<div id="crashfx"></div>
+<div class="h" id="st"></div>
+<div class="h" id="nav"><div id="ar">➤</div><div class="ruler"><i></i><i></i><i class="m"></i><i></i><i></i></div><div id="ds"></div></div>
+<div class="h" id="msg"></div>
+<div id="spd_wrap"><div id="sp">0 KM/H</div><div id="bt"><i id="bf"></i></div></div>
+<div id="lounge_row" hidden><button id="part_p" type="button"><b id="part_k">H</b><span id="part_t">Call Partner</span></button><button id="view_p" type="button"><b>C</b><span id="view_t">Eye View</span></button><button id="chill_p" type="button"><b>L</b><span id="chill_t">Acoustic Chill</span></button></div>
+<button id="act_p" type="button" hidden><b id="act_k">E</b><span id="act_t">Land on island</span></button>
+<button id="call_p" type="button" hidden title="Call partner to follow or join you (H)"><b>H</b><span id="call_t">Call Partner</span></button>
+<button id="wh_p" type="button" hidden title="Whistle boat to your shoreline (Q)"><b>Q</b><span>Whistle boat</span></button>
+<div id="shop" hidden><div class="sh_card"><div class="sh_hd"><div class="sh_t"><h3 id="sh_title">Marina Outfitters</h3><div class="sh_sub" id="sh_sub">Solis Atoll · Upgrades &amp; Paint</div></div><div class="sh_cash"><span id="sh_cash">$0</span><small>Cash Balance</small></div><button class="sh_x" id="sh_close" type="button" title="Close (Esc)">✕</button></div><div id="sh_body"></div><div class="sh_ft"><span>E / Esc to close</span><span id="sh_note">Earn cash from beacons &amp; chests</span></div></div></div>
+<canvas id="rad"></canvas>
+<div id="mp"><button id="mpb">⚑ Race</button><div id="mpp" hidden><div id="mpj"><button id="mpc">Create race</button><div><input id="mpi" maxlength="5" placeholder="Code" autocomplete="off"><button id="mpk">Join</button></div></div>
+<div id="mpl" hidden>Code <b id="mpcode"></b><div id="mpwho"></div><button id="mps" hidden>Start race</button><button id="mpx">Leave</button></div><div id="mpm"></div></div></div>
+<div id="bar"><button id="bt_r" title="Radio tuner (R to cycle)">♫</button><button id="bt_w" title="Wave strength (V to cycle)">≈</button><button id="bt_n" title="Wind strength (N to cycle)">≋</button><button id="bt_t" title="Time of day (T)">☀</button><button id="bt_c" title="Camera (C)">◎</button><button id="bt_v" title="Visual grade: GTA IV / Clean (K)">◈</button><button id="bt_g" title="Quality (G)">H</button><button id="bt_m" title="Mute (M)">♪</button><button id="bt_p" title="Pause (Esc)">❚❚</button></div>
+<div id="rnow" hidden title="Open radio tuner"><span class="eq" id="rn_eq"><i></i><i></i><i></i></span><span id="rn_tx">98.3 Radio Mirchi</span></div>
+<div id="rpop" hidden>
+ <div class="rh"><span class="eq" id="rp_eq"><i></i><i></i><i></i></span><div class="rfq" id="rp_fq">98.3</div><div class="rinfo"><div class="rnm" id="rp_nm">Radio Mirchi</div><div class="rsub" id="rp_sb">Chennai · Tamil Hits</div></div><span class="rst" id="rp_st">OFF</span></div>
+ <div class="rtabs"><button id="rt_ch" class="act">Chennai</button><button id="rt_en">English</button><button id="rt_off" class="off" title="Turn radio off">Off</button></div>
+ <div class="rnav" id="rp_btns"></div>
+ <div class="rrow"><button id="rp_prv" title="Previous station">◀</button><button id="rp_nxt" title="Next station (R)">▶</button><button id="rp_try" title="Reconnect stream">↻</button><span class="rlbl">Vol</span><input id="rp_vol" type="range" min="0" max="100" value="55"></div>
+</div>
+<div id="wpop" hidden>
+ <div class="rh"><div class="rfq" id="wp_pct">100%</div><div class="rinfo"><div class="rnm" id="wp_nm">Moderate Swell</div><div class="rsub" id="wp_sb">Ocean wave height &amp; chop</div></div><span class="rst live" id="wp_st">SEA</span></div>
+ <div class="rnav" id="wp_btns"></div>
+ <div class="rrow"><button id="wp_dn" title="Calmer waves">−</button><span class="rlbl">Waves</span><input id="wp_sl" type="range" min="0" max="240" step="5" value="100"><button id="wp_up" title="Stronger waves">+</button></div>
+</div>
+<div id="pause" hidden><div class="peye">● OW.01 // SYSTEM PAUSED</div><h2>Anchored.</h2><p id="p_stats"></p><div class="pwave"><span>Waves</span><input id="p_wave" type="range" min="0" max="240" step="5" value="100"><b id="p_wave_v">Normal 100%</b></div><p class="pkeys">WASD / Arrows Drive or Walk · E Land / Shop / Relax / Sip · H Call Partner (Anytime) · C Switch View (Eye/Orbit/Boat) · L Acoustic Chill · F Sip · Q Whistle Boat<br>Space Boost / Jump / Bike Skid · B Bike Bell · Shift Sprint · V Waves · R Radio · T Time · C Camera · K Grade · G Quality · M Mute</p><div><button id="p_res">Resume →</button><button id="p_rst">Reset</button></div><div class="pcrew"><button id="p_glb0">Captain .GLB</button><button id="p_glb1">Passenger .GLB</button><button id="p_glb_rst" hidden>Default Crew</button></div><p class="phint">Drop Mixamo / Ready Player Me / Sketchfab .glb onto canvas, or place captain.glb &amp; passenger.glb beside this file.</p><input id="glb_in" type="file" accept=".glb,.gltf" hidden></div>
+<div id="go"><div class="eyebrow"><span class="led ac"></span><span>OW.02 // Open Water · RAGE Engine Edition</span></div><h1>Open <em>Water</em></h1><p class="sub">An endless deep-V ocean study. Collect beacons for cash, land anywhere on big harbor islands, walk inside shops, whistle your boat, and tune live FM.</p><div id="load_box"><div id="ld_top"><span id="ld_msg">Initializing ocean &amp; PBR shaders…</span><b id="ld_pct">0%</b></div><div id="ld_track"><i id="ld_bar"></i></div></div><button class="cta" id="go_btn" type="button" disabled>Preparing World…</button><button id="ld_skip" type="button" hidden>Launch anyway →</button><div class="keys">PBR Scans & Textures: Poly Haven (CC0) · Babylon.js (CC BY 4.0)<br>WASD Drive / Walk · E Land / Enter Shop · Q Whistle Boat<br>Space Boost / Jump · Shift Sprint · R Radio · T Time · C Camera · Esc Pause</div></div>
+<script type="module" src="/src/main.js"></script>
+</body></html>

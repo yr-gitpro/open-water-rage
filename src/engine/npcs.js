@@ -1,0 +1,680 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+
+const { sin, cos, atan2, hypot, min, max, abs, PI } = Math;
+const clamp = (v, a, b) => min(b, max(a, v));
+
+// Distinct MIT-licensed high-poly Ready Player Me human GLBs (completely different faces, hair & clothes from Captain & Michelle!)
+// Verified CORS-safe high-poly rigged GLB human models (plus optional local drop-ins in public/models/)
+const NPC_GLB_URLS = {
+  female: [
+    './models/barista.glb',
+    'https://cdn.jsdelivr.net/gh/readyplayerme/visage@0eafdd9c4c10db079de2656c3eb59212a2fb7f63/public/female.glb',
+    'https://cdn.jsdelivr.net/gh/BabylonJS/Assets@master/meshes/HVGirl.glb',
+    'https://readyplayerme.github.io/visage/male.glb',
+  ],
+  male: [
+    './models/mechanic.glb',
+    'https://readyplayerme.github.io/visage/male.glb',
+    'https://cdn.jsdelivr.net/gh/readyplayerme/visage@main/public/male.glb',
+    'https://cdn.jsdelivr.net/gh/mrdoob/three.js@dev/examples/models/gltf/Soldier.glb',
+  ],
+};
+
+const ARCHETYPES = {
+  boatyard: {
+    glbKey: 'male',
+    targetH: 1.78,
+    build: [1.06, 0.98, 1.06],
+    skinHex: '#b87f5a',
+    shirtHex: '#1f3f52',
+    apronHex: '#5e3c23',
+    pantsHex: '#2a323b',
+    hairHex: '#221a14',
+    hat: 'cap',
+    hatHex: '#162530',
+    clothTint: '#7da8be',
+    personality: 'mechanic',
+  },
+  cafe: {
+    glbKey: 'female',
+    targetH: 1.67,
+    build: [0.92, 0.94, 0.92],
+    skinHex: '#c98e64',
+    shirtHex: '#efe5d4',
+    apronHex: '#bf4b30',
+    pantsHex: '#3c352e',
+    hairHex: '#1c1411',
+    hat: 'none',
+    hatHex: null,
+    clothTint: '#f0ccb0',
+    personality: 'barista',
+  },
+  bike: {
+    glbKey: 'male',
+    targetH: 1.76,
+    build: [0.98, 0.99, 0.98],
+    skinHex: '#c48a62',
+    shirtHex: '#2e5d4b',
+    apronHex: '#2f363d',
+    pantsHex: '#353a42',
+    hairHex: '#2b2016',
+    hat: 'cap',
+    hatHex: '#b84224',
+    clothTint: '#9ac4a8',
+    personality: 'mechanic',
+  },
+  pier: {
+    glbKey: 'male',
+    targetH: 1.75,
+    build: [0.96, 0.98, 0.95],
+    skinHex: '#a87450',
+    shirtHex: '#2d6a6c',
+    apronHex: null,
+    pantsHex: '#8d7a58',
+    hairHex: '#9aa0a6',
+    hat: 'straw',
+    hatHex: '#c9a66b',
+    clothTint: '#9ac6be',
+    personality: 'fisher',
+  },
+};
+
+function _bn(n) {
+  return (n || '').toLowerCase().replace(/^.*[:|]/, '').replace(/^mixamorig\d*_?/, '').replace(/[^a-z0-9]/g, '');
+}
+
+function _findBone(root, aliases) {
+  let hit = null;
+  root.traverse((o) => {
+    if (hit || !o.isBone) return;
+    if (aliases.includes(_bn(o.name))) hit = o;
+  });
+  return hit;
+}
+
+export function createNPCManager({
+  headGeo, smoothArm, makeHand, makeSneaker, tube, ball,
+  skinTex, skinNormal, fabricNormal, lipsM, lensM, chrome, darkMetal, lin, emitFx,
+}) {
+  const npcs = [];
+  const glbCache = { male: null, female: null };
+  let glbLoadStarted = false;
+
+  const _qTmp = new THREE.Quaternion();
+  const _qTmp2 = new THREE.Quaternion();
+  const _eTmp = new THREE.Euler(0, 0, 0, 'YXZ');
+  const _vTmp = new THREE.Vector3();
+  const _invQ = new THREE.Quaternion();
+
+  function matFabric(hex, r = 0.85, m = 0, extra = {}) {
+    return new THREE.MeshStandardMaterial({
+      color: lin(hex),
+      roughness: r,
+      metalness: m,
+      normalMap: fabricNormal,
+      normalScale: new THREE.Vector2(0.4, 0.4),
+      ...extra,
+    });
+  }
+
+  function matSkin(hex) {
+    return new THREE.MeshPhysicalMaterial({
+      color: lin(hex),
+      map: skinTex,
+      normalMap: skinNormal,
+      normalScale: new THREE.Vector2(0.35, 0.35),
+      roughness: 0.56,
+      metalness: 0,
+      clearcoat: 0.08,
+      clearcoatRoughness: 0.55,
+    });
+  }
+
+  const ceramicM = new THREE.MeshStandardMaterial({ color: lin('#f4f1ea'), roughness: 0.18, metalness: 0.05 });
+  const coffeeM = new THREE.MeshStandardMaterial({ color: lin('#3d2212'), roughness: 0.14, metalness: 0.04 });
+  const mangoM = new THREE.MeshStandardMaterial({ color: lin('#f29c1d'), roughness: 0.22, metalness: 0.02 });
+  const limeM = new THREE.MeshStandardMaterial({ color: lin('#6aa82d'), roughness: 0.5, metalness: 0.0 });
+  const woodTrayM = new THREE.MeshStandardMaterial({ color: lin('#6e4829'), roughness: 0.72, metalness: 0.04 });
+  const brassPropM = new THREE.MeshStandardMaterial({ color: lin('#d8a83e'), roughness: 0.25, metalness: 0.9 });
+  const eyeWhiteM = new THREE.MeshStandardMaterial({ color: lin('#f2efe9'), roughness: 0.2, metalness: 0 });
+  const eyeIrisM = new THREE.MeshStandardMaterial({ color: lin('#261a12'), roughness: 0.15, metalness: 0.1 });
+
+  function addM(geo, mat, x, y, z, par) {
+    const o = new THREE.Mesh(geo, mat);
+    o.position.set(x, y, z);
+    o.castShadow = false;
+    o.receiveShadow = true;
+    o.userData.keepSeparate = true;
+    par.add(o);
+    return o;
+  }
+
+  /**
+   * Role-specific interactive workstation props (real espresso frothing pitcher, counter drink cup & wooden tray in Café,
+   * brass marine gear on counter in Boatyard, fiberglass rod & line on Pier!)
+   */
+  function buildWorkstationProps(role, holder) {
+    const props = {};
+    if (role === 'cafe') {
+      // Barista stands behind counter at x=-0.58, z=-1.32; counter top is at local y=1.07, z=+0.92; espresso steam wand is at local (-0.43, 1.30, +1.03)!
+      const pitcher = new THREE.Group();
+      addM(new THREE.CylinderGeometry(0.044, 0.055, 0.13, 14), chrome, 0, 0.065, 0, pitcher);
+      addM(new THREE.TorusGeometry(0.032, 0.007, 6, 12, PI), chrome, 0.054, 0.072, 0, pitcher).rotation.z = -PI / 2;
+      addM(new THREE.CylinderGeometry(0.039, 0.040, 0.014, 12), ceramicM, 0, 0.122, 0, pitcher); // steamed foam inside!
+      pitcher.position.set(-0.24, 1.07, 0.78);
+      holder.add(pitcher);
+
+      // Fresh drink glass on a small wooden coaster tray on the counter (gets poured & slid to customer!)
+      const drinkGrp = new THREE.Group();
+      addM(new THREE.CylinderGeometry(0.075, 0.08, 0.014, 14), woodTrayM, 0, 0.007, 0, drinkGrp);
+      const cup = addM(new THREE.CylinderGeometry(0.046, 0.035, 0.145, 14), ceramicM, 0, 0.085, 0, drinkGrp);
+      const liq = addM(new THREE.CylinderGeometry(0.041, 0.033, 0.08, 12), mangoM, 0, 0.075, 0, drinkGrp);
+      const foam = addM(new THREE.CylinderGeometry(0.041, 0.042, 0.022, 12), ceramicM, 0, 0.145, 0, drinkGrp);
+      const straw = addM(new THREE.CylinderGeometry(0.005, 0.005, 0.18, 6), matFabric('#d9c28c', 0.7), 0.01, 0.17, 0, drinkGrp);
+      straw.rotation.z = -0.18;
+      const lime = addM(new THREE.CylinderGeometry(0.024, 0.024, 0.009, 8), limeM, -0.042, 0.155, 0, drinkGrp);
+      lime.rotation.z = 0.7;
+      drinkGrp.position.set(0.08, 1.07, 0.80);
+      holder.add(drinkGrp);
+
+      // Small bar towel resting on counter
+      addM(new THREE.BoxGeometry(0.18, 0.016, 0.14), matFabric('#e8e0d0', 0.92), 0.36, 1.078, 0.76, holder);
+
+      props.pitcher = pitcher;
+      props.drinkGrp = drinkGrp;
+      props.liq = liq;
+      props.foam = foam;
+      props.straw = straw;
+      props.lime = lime;
+      props.steamPos = new THREE.Vector3(-0.42, 1.24, 0.98);
+    } else if (role === 'boatyard' || role === 'bike') {
+      // Brass marine impeller / valve assembly being tightened right on the Boatyard counter!
+      const part = new THREE.Group();
+      part.position.set(0.0, 1.12, 0.72);
+      addM(new THREE.CylinderGeometry(0.085, 0.095, 0.07, 14), brassPropM, 0, 0.035, 0, part);
+      addM(new THREE.CylinderGeometry(0.038, 0.038, 0.12, 10), chrome, 0, 0.08, 0, part);
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * PI * 2;
+        addM(new THREE.BoxGeometry(0.028, 0.03, 0.028), darkMetal, cos(a) * 0.068, 0.078, sin(a) * 0.068, part);
+      }
+      holder.add(part);
+
+      const wrench = new THREE.Group();
+      addM(new THREE.BoxGeometry(0.024, 0.25, 0.012), chrome, 0, 0.08, 0, wrench);
+      addM(new THREE.TorusGeometry(0.030, 0.009, 6, 12, PI * 1.45), chrome, 0, 0.21, 0, wrench).rotation.z = PI * 0.78;
+      wrench.position.set(-0.08, 1.18, 0.68);
+      holder.add(wrench);
+
+      props.part = part;
+      props.wrench = wrench;
+    } else if (role === 'pier') {
+      const rodMat = new THREE.MeshStandardMaterial({ color: lin('#1f262e'), roughness: 0.35, metalness: 0.45 });
+      const rodGrp = new THREE.Group();
+      rodGrp.position.set(-0.18, 1.04, 0.28);
+      const rod = addM(new THREE.CylinderGeometry(0.006, 0.016, 2.75, 8), rodMat, 0, 0.50, 1.15, rodGrp);
+      rod.rotation.x = 1.18;
+      addM(new THREE.CylinderGeometry(0.032, 0.032, 0.06, 12), chrome, 0, 0.08, 0.18, rodGrp).rotation.z = PI / 2;
+      const lineM = new THREE.MeshBasicMaterial({ color: 0xeaf6ff, transparent: true, opacity: 0.40 });
+      const fline = addM(new THREE.CylinderGeometry(0.0024, 0.0024, 2.25, 4), lineM, 0, -0.10, 2.38, rodGrp);
+      fline.castShadow = false;
+      holder.add(rodGrp);
+      props.rodGrp = rodGrp;
+    }
+    return props;
+  }
+
+  /**
+   * Upgraded anatomical fallback character (shown instantly until Ready Player Me high-poly GLBs finish streaming!)
+   */
+  function buildFallbackCharacter(role) {
+    const ar = ARCHETYPES[role] || ARCHETYPES.boatyard;
+    const sm = matSkin(ar.skinHex);
+    const shirtM = matFabric(ar.shirtHex, 0.82);
+    const pantsM = matFabric(ar.pantsHex, 0.88);
+    const hairM = matFabric(ar.hairHex, 0.65);
+
+    const root = new THREE.Group();
+    root.scale.set(...ar.build);
+
+    const waistW = role === 'boatyard' ? 0.175 : role === 'cafe' ? 0.132 : 0.148;
+    const chestW = role === 'boatyard' ? 0.228 : role === 'cafe' ? 0.176 : 0.198;
+    const torsoPts = [
+      [0, 0], [waistW * 0.96, 0.01], [waistW, 0.14], [chestW * 0.92, 0.29],
+      [chestW, 0.42], [chestW * 0.9, 0.50], [0.12, 0.545], [0.055, 0.57], [0, 0.57],
+    ].map(([r, y]) => new THREE.Vector2(r, y));
+    const torso = addM(new THREE.LatheGeometry(torsoPts, 20), shirtM, 0, 0.88, 0, root);
+    torso.scale.z = 0.68;
+
+    addM(new THREE.TorusGeometry(0.068, 0.017, 7, 18), shirtM, 0, 1.43, 0.01, root).rotation.x = PI / 2 + 0.14;
+    if (ar.apronHex) {
+      const aprM = matFabric(ar.apronHex, role === 'boatyard' ? 0.62 : 0.88, 0, { side: THREE.DoubleSide });
+      const apr = addM(new THREE.CylinderGeometry(chestW * 0.92, waistW * 1.18, role === 'cafe' ? 0.52 : 0.66, 16, 1, true, -0.95, 1.9), aprM, 0, role === 'cafe' ? 0.84 : 0.94, 0.02, root);
+      apr.scale.z = 0.72;
+      addM(new THREE.BoxGeometry(0.18, 0.25, 0.024), aprM, 0, 1.25, 0.145, root);
+    }
+
+    const spineGrp = new THREE.Group();
+    spineGrp.position.set(0, 1.41, 0);
+    root.add(spineGrp);
+
+    smoothArm([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0.08, 0.005), new THREE.Vector3(0, 0.14, 0.008)], 0.052, 0.046, sm, spineGrp, 7);
+
+    const hd = new THREE.Group();
+    hd.position.set(0, 0.11, 0.008);
+    spineGrp.add(hd);
+    addM(headGeo, sm, 0, 0.135, 0, hd);
+    smoothArm([new THREE.Vector3(0, 0.158, 0.094), new THREE.Vector3(0, 0.122, 0.116), new THREE.Vector3(0, 0.11, 0.108)], 0.011, 0.015, sm, hd, 6);
+    tube([new THREE.Vector3(-0.024, 0.076, 0.086), new THREE.Vector3(0, 0.074, 0.097), new THREE.Vector3(0.024, 0.076, 0.086)], 0.007, lipsM, hd, 7);
+    // Realistic sculpted eyes + irises + brows!
+    for (const s of [-1, 1]) {
+      addM(new THREE.SphereGeometry(0.015, 8, 6), eyeWhiteM, s * 0.036, 0.144, 0.088, hd);
+      addM(new THREE.SphereGeometry(0.0085, 7, 5), eyeIrisM, s * 0.036, 0.144, 0.099, hd);
+      tube([new THREE.Vector3(s * 0.018, 0.168, 0.094), new THREE.Vector3(s * 0.042, 0.174, 0.09), new THREE.Vector3(s * 0.062, 0.166, 0.076)], 0.005, hairM, hd, 6);
+    }
+    addM(new THREE.SphereGeometry(0.112, 20, 12, 0, 2 * PI, 0, PI * 0.56), hairM, 0, 0.15, -0.014, hd).rotation.x = -0.35;
+    if (role === 'cafe') addM(new THREE.SphereGeometry(0.066, 14, 12), hairM, 0, 0.165, -0.118, hd);
+
+    const armPivots = [];
+    for (const s of [1, -1]) {
+      const shPos = new THREE.Vector3(s * (chestW + 0.01), -0.04, 0);
+      const piv = new THREE.Group();
+      piv.position.copy(shPos);
+      spineGrp.add(piv);
+      const mid = new THREE.Vector3(s * 0.03, -0.14, 0.06);
+      const el = new THREE.Vector3(s * 0.05, -0.25, 0.12);
+      const hn = new THREE.Vector3(s * -0.03, -0.34, 0.34);
+      ball(0.072, shirtM, 0, 0, 0, piv);
+      smoothArm([new THREE.Vector3(0, 0, 0), mid], 0.066, 0.056, shirtM, piv, 7);
+      smoothArm([mid, el, hn], 0.048, 0.032, sm, piv, 10);
+      makeHand(sm, piv, hn, [0.3, s * -0.15, 0], 0.45);
+      armPivots.push(piv);
+    }
+
+    for (const s of [1, -1]) {
+      smoothArm([new THREE.Vector3(s * 0.105, 0.90, 0), new THREE.Vector3(s * 0.11, 0.48, 0.02)], 0.094, 0.068, pantsM, root, 9);
+      smoothArm([new THREE.Vector3(s * 0.11, 0.48, 0.02), new THREE.Vector3(s * 0.115, 0.09, 0.01)], 0.065, 0.042, pantsM, root, 9);
+      makeSneaker(root, s * 0.115, 0.03, s * -0.06);
+    }
+
+    root.traverse((o) => { if (o.isMesh) o.userData.keepSeparate = true; });
+    return { root, spineGrp, hd, armL: armPivots[0], armR: armPivots[1] };
+  }
+
+  /**
+   * Computes clean standing arm-down rest pose for Ready Player Me GLBs (converts A/T-pose into relaxed standing pose!)
+   */
+  function attachHighPolyGLB(npc) {
+    if (npc.glbAttached || npc.disposed) return;
+    const ar = ARCHETYPES[npc.role] || ARCHETYPES.boatyard;
+    const src = glbCache[ar.glbKey];
+    if (!src) return;
+
+    try {
+      const clone = SkeletonUtils.clone(src.scene);
+      clone.position.set(0, 0, 0);
+      clone.rotation.set(0, 0, 0);
+      clone.scale.setScalar(ar.targetH / src.srcH);
+      clone.updateMatrixWorld(true);
+
+      // Ground feet cleanly at y=0
+      const box = new THREE.Box3().setFromObject(clone);
+      clone.position.y = -box.min.y;
+
+      // Apply subtle role outfit tint so Sal (Boatyard), Maya (Café), and Gus (Pier) each look distinct!
+      const tint = lin(ar.clothTint);
+      clone.traverse((o) => {
+        if (!o.isMesh) return;
+        o.castShadow = false;
+        o.receiveShadow = true;
+        o.frustumCulled = false;
+        o.userData.keepSeparate = true;
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        const clonedMats = mats.map((m) => {
+          if (!m) return m;
+          const cm = m.clone();
+          const nm = ((m.name || '') + ' ' + (o.name || '')).toLowerCase();
+          if (!/skin|head|face|eye|teeth|hair|lash|brow|tongue/.test(nm)) {
+            cm.color.multiply(tint);
+          } else if (/skin|head|face/.test(nm)) {
+            cm.roughness = Math.max(cm.roughness || 0.55, 0.52);
+          }
+          return cm;
+        });
+        o.material = Array.isArray(o.material) ? clonedMats : clonedMats[0];
+      });
+
+      const bones = {
+        sp: _findBone(clone, ['spine1', 'spine2', 'spine']),
+        hd: _findBone(clone, ['head']),
+        armL: _findBone(clone, ['leftarm', 'leftupperarm']),
+        foreL: _findBone(clone, ['leftforearm', 'leftlowerarm']),
+        armR: _findBone(clone, ['rightarm', 'rightupperarm']),
+        foreR: _findBone(clone, ['rightforearm', 'rightlowerarm']),
+      };
+
+      // Snapshot bind/rest quaternions
+      const baseQ = {};
+      for (const [k, bn] of Object.entries(bones)) {
+        if (bn) baseQ[k] = bn.quaternion.clone();
+      }
+
+      // Attach role headgear directly onto the GLB head bone for authentic look (hat for Gus, cap for Sal!)
+      if (bones.hd && ar.hat === 'straw') {
+        const hatG = new THREE.Group();
+        hatG.position.set(0, 0.135, -0.01);
+        const strawM = matFabric(ar.hatHex, 0.92);
+        addM(new THREE.CylinderGeometry(0.105, 0.125, 0.09, 18), strawM, 0, 0.06, 0, hatG);
+        addM(new THREE.CylinderGeometry(0.24, 0.25, 0.014, 22), strawM, 0, 0.015, 0, hatG);
+        addM(new THREE.TorusGeometry(0.126, 0.011, 6, 18), matFabric('#b83c24', 0.8), 0, 0.025, 0, hatG).rotation.x = PI / 2;
+        bones.hd.add(hatG);
+      } else if (bones.hd && ar.hat === 'cap') {
+        const capG = new THREE.Group();
+        capG.position.set(0, 0.12, -0.005);
+        const capM = matFabric(ar.hatHex, 0.8);
+        addM(new THREE.SphereGeometry(0.118, 18, 10, 0, PI * 2, 0, PI * 0.5), capM, 0, 0.0, 0, capG).rotation.x = -0.25;
+        const brim = addM(new THREE.CylinderGeometry(0.14, 0.15, 0.012, 16, 1, false, -PI * 0.3, PI * 0.6), capM, 0, 0.02, 0.045, capG);
+        brim.scale.set(0.78, 1, 1.12);
+        bones.hd.add(capG);
+      }
+
+      // Attach tailored role apron onto spine bone for Café Barista & Boatyard Mechanic!
+      if (bones.sp && ar.apronHex) {
+        const aprM = matFabric(ar.apronHex, 0.84, 0, { side: THREE.DoubleSide });
+        const apr = addM(new THREE.CylinderGeometry(0.165, 0.195, 0.54, 14, 1, true, -0.85, 1.7), aprM, 0, -0.14, 0.03, bones.sp);
+        apr.scale.z = 0.72;
+      }
+
+      npc.glbHolder.add(clone);
+      npc.glbModel = clone;
+      npc.glbBones = bones;
+      npc.glbBaseQ = baseQ;
+      npc.glbAttached = true;
+      npc.fallback.root.visible = false;
+    } catch (e) {
+      console.warn('[NPC] High-poly GLB attach failed, using fallback:', e);
+    }
+  }
+
+  function loadGLBWithFallback(key, urls, idx = 0) {
+    if (idx >= urls.length) return;
+    const loader = new GLTFLoader();
+    loader.setCrossOrigin('anonymous');
+    loader.load(
+      urls[idx],
+      (gltf) => {
+        const sc = gltf.scene || gltf.scenes[0];
+        if (!sc) return;
+        sc.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(sc);
+        const srcH = max(0.5, box.max.y - box.min.y);
+        glbCache[key] = { scene: sc, srcH };
+        for (const npc of npcs) attachHighPolyGLB(npc);
+      },
+      undefined,
+      () => loadGLBWithFallback(key, urls, idx + 1)
+    );
+  }
+
+  function applyBoneRot(bones, baseQ, key, rx, ry, rz) {
+    const bn = bones[key], bq = baseQ[key];
+    if (!bn || !bq) return;
+    _qTmp.setFromEuler(_eTmp.set(rx, ry, rz, 'YXZ'));
+    bn.quaternion.copy(bq).multiply(_qTmp);
+  }
+
+  return {
+    startLoadingGLBs() {
+      if (glbLoadStarted) return;
+      glbLoadStarted = true;
+      loadGLBWithFallback('female', NPC_GLB_URLS.female, 0);
+      setTimeout(() => loadGLBWithFallback('male', NPC_GLB_URLS.male, 0), 350);
+    },
+
+    spawn(par, x, y, z, role = 'boatyard', ry = 0) {
+      const holder = new THREE.Group();
+      holder.position.set(x, y, z);
+      holder.rotation.y = ry;
+      par.add(holder);
+
+      const fallback = buildFallbackCharacter(role);
+      holder.add(fallback.root);
+      const glbHolder = new THREE.Group();
+      holder.add(glbHolder);
+      const workProps = buildWorkstationProps(role, holder);
+
+      const npc = {
+        holder,
+        glbHolder,
+        fallback,
+        workProps,
+        role,
+        phase: Math.random() * 6.283,
+        headYaw: 0,
+        glbAttached: false,
+        glbModel: null,
+        glbBones: null,
+        glbBaseQ: null,
+        disposed: false,
+      };
+      npcs.push(npc);
+      attachHighPolyGLB(npc);
+      return npc;
+    },
+
+    removeList(list) {
+      if (!list) return;
+      for (const npc of list) {
+        npc.disposed = true;
+        if (npc.glbModel) {
+          npc.glbModel.traverse((o) => {
+            if (o.isMesh && o.material) {
+              const ms = Array.isArray(o.material) ? o.material : [o.material];
+              ms.forEach((m) => m && m.dispose && m.dispose());
+            }
+          });
+        }
+        const i = npcs.indexOf(npc);
+        if (i >= 0) npcs.splice(i, 1);
+      }
+    },
+
+    setMirrorHidden(hidden) {
+      for (const npc of npcs) {
+        if (npc.disposed || !npc.holder.parent) continue;
+        if (hidden) {
+          npc._preMirrorVis = npc.holder.visible;
+          npc.holder.visible = false;
+        } else if (npc._preMirrorVis !== undefined) {
+          npc.holder.visible = npc._preMirrorVis;
+        }
+      }
+    },
+
+    update(dt, time, playerX, playerZ) {
+      for (const npc of npcs) {
+        if (npc.disposed || !npc.holder.parent) continue;
+        npc.holder.getWorldPosition(_vTmp);
+        const dx = playerX - _vTmp.x, dz = playerZ - _vTmp.z;
+        const dist = hypot(dx, dz);
+        const show = dist < 68;
+        if (npc.holder.visible !== show) npc.holder.visible = show;
+        if (!show) continue;
+
+        let playerRelYaw = 0, nearPlayer = false;
+        if (dist < 11) {
+          npc.holder.getWorldQuaternion(_invQ);
+          const worldYaw = atan2(dx, dz);
+          const npcFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(_invQ);
+          const npcYaw = atan2(npcFwd.x, npcFwd.z);
+          const rel = atan2(sin(worldYaw - npcYaw), cos(worldYaw - npcYaw));
+          if (abs(rel) < 1.35) {
+            playerRelYaw = clamp(rel, -0.85, 0.85);
+            nearPlayer = dist < 6.5;
+          }
+        }
+
+        const ph = npc.phase;
+        const br = sin(time * 1.9 + ph) * 0.015;
+        let spY = 0, spX = 0.04, hdY = 0, hdX = 0.10;
+        let aLx = 0.55, aLz = 0.12, fLx = 0.45;
+        let aRx = 0.55, aRz = -0.12, fRx = 0.45;
+
+        // ======================================================================
+        // REAL ROLE-BASED CHOREOGRAPHY (NO RANDOM FLOATING WAVING!)
+        // ======================================================================
+        if (npc.role === 'cafe') {
+          // 11-second authentic Barista Drink-Making Routine!
+          // Phase 1 (0.0-3.8s): Turn to Italian espresso machine & froth milk under chrome steam wand (+ real steam!)
+          // Phase 2 (3.8-7.0s): Turn to counter & tilt pitcher to pour drink into glass!
+          // Phase 3 (7.0-9.2s): Garnish & slide finished drink smoothly forward toward customer stools!
+          // Phase 4 (9.2-11.0s): Look up warmly at customer, wipe counter & prep next cup!
+          const cyc = (time + ph * 2.0) % 11.0;
+          const wp = npc.workProps;
+
+          if (cyc < 3.8) {
+            const u = cyc / 3.8;
+            const steamF = sin(clamp(u * PI, 0, PI));
+            spY = -0.52 * steamF; // turn right toward espresso machine
+            spX = 0.08 + br;
+            hdY = -0.22 * steamF;
+            hdX = 0.24; // eyes focused on steam wand & pitcher
+            aRx = 0.72 + steamF * 0.28 + sin(time * 8) * 0.04;
+            aRz = -0.18;
+            fRx = 0.65;
+            aLx = 0.68 + steamF * 0.22; // left hand adjusts steam knob!
+            aLz = 0.14;
+            fLx = 0.55;
+            if (wp.pitcher) {
+              wp.pitcher.position.set(-0.26 - steamF * 0.15, 1.07 + steamF * 0.19, 0.78 + steamF * 0.18);
+              wp.pitcher.rotation.set(0, 0, sin(time * 9) * 0.09 * steamF);
+            }
+            if (wp.drinkGrp) {
+              wp.drinkGrp.position.set(0.08, 1.07, 0.78);
+              wp.liq.scale.y = 0.18;
+              wp.foam.visible = false;
+              wp.straw.visible = wp.lime.visible = false;
+            }
+            // Emit real gentle white milk-steaming puffs from the espresso steam wand!
+            if (emitFx && dist < 24 && steamF > 0.45 && Math.random() < dt * 10) {
+              const spW = wp.steamPos.clone().applyMatrix4(npc.holder.matrixWorld);
+              emitFx(spW.x, spW.y, spW.z, (Math.random() - 0.5) * 0.12, 0.42 + Math.random() * 0.25, (Math.random() - 0.5) * 0.12, 0.65, 0.11, 0.92, 0.94, 0.96, -0.25);
+            }
+          } else if (cyc < 7.0) {
+            const u = (cyc - 3.8) / 3.2;
+            const pour = sin(clamp(u * PI, 0, PI));
+            spY = 0.04;
+            spX = 0.12 + br;
+            hdY = 0.06;
+            hdX = 0.30; // watching the pour carefully!
+            aRx = 0.76 + pour * 0.22;
+            aRz = -0.06;
+            fRx = 0.58 + pour * 0.25;
+            aLx = 0.62;
+            aLz = 0.06;
+            fLx = 0.48;
+            if (wp.pitcher) {
+              wp.pitcher.position.set(-0.18 + pour * 0.16, 1.07 + pour * 0.23, 0.78 + pour * 0.03);
+              wp.pitcher.rotation.set(0, 0, -pour * 0.88); // tilts neatly into cup!
+            }
+            if (wp.drinkGrp) {
+              wp.drinkGrp.position.set(0.08, 1.07, 0.78);
+              wp.liq.scale.y = 0.18 + clamp(u * 1.15, 0, 1) * 0.95;
+              wp.foam.visible = u > 0.55;
+              wp.straw.visible = wp.lime.visible = u > 0.82;
+            }
+          } else if (cyc < 9.2) {
+            const u = (cyc - 7.0) / 2.2;
+            const slide = clamp(u * 1.35, 0, 1);
+            const sm = slide * slide * (3 - 2 * slide);
+            spY = 0.05;
+            spX = 0.10 + sin(u * PI) * 0.08;
+            hdY = nearPlayer ? playerRelYaw * 0.75 : 0.04;
+            hdX = nearPlayer ? 0.04 : 0.18;
+            // Smooth forward serve slide along terrazzo counter!
+            aRx = 0.45; aRz = -0.15; fRx = 0.35;
+            aLx = 0.68 + sin(u * PI) * 0.30; aLz = 0.04; fLx = 0.32;
+            if (wp.pitcher) {
+              wp.pitcher.position.set(-0.28, 1.07, 0.74);
+              wp.pitcher.rotation.set(0, 0, 0);
+            }
+            if (wp.drinkGrp) {
+              wp.drinkGrp.position.set(0.08, 1.07, 0.78 + sm * 0.36); // slides forward toward customer!
+              wp.liq.scale.y = 1.12;
+              wp.foam.visible = wp.straw.visible = wp.lime.visible = true;
+            }
+          } else {
+            const u = (cyc - 9.2) / 1.8;
+            spY = sin(u * PI) * 0.08;
+            spX = 0.05 + br;
+            hdY = nearPlayer ? playerRelYaw * 0.88 : sin(time * 0.8 + ph) * 0.22;
+            hdX = nearPlayer ? -0.02 + sin(u * PI) * 0.06 : 0.06; // friendly subtle nod!
+            aRx = 0.42 + sin(u * PI * 2) * 0.08; aRz = -0.14; fRx = 0.38;
+            aLx = 0.44 + cos(u * PI * 2) * 0.06; aLz = 0.14; fLx = 0.38;
+            if (wp.pitcher) {
+              wp.pitcher.position.set(-0.28, 1.07, 0.74);
+              wp.pitcher.rotation.set(0, 0, 0);
+            }
+            if (wp.drinkGrp) {
+              wp.drinkGrp.position.set(0.08, 1.07, 1.14);
+              wp.liq.scale.y = 1.12;
+              wp.foam.visible = wp.straw.visible = wp.lime.visible = true;
+            }
+          }
+        } else if (npc.role === 'boatyard' || npc.role === 'bike') {
+          // Mechanic ("Sal"): actively turning wrench on brass engine assembly on the Boatyard counter!
+          const turn = sin(time * 3.4 + ph);
+          const pauseCheck = sin(time * 0.55 + ph) > 0.55;
+          spX = (pauseCheck ? 0.04 : 0.14) + br;
+          spY = pauseCheck && nearPlayer ? playerRelYaw * 0.25 : sin(time * 0.9 + ph) * 0.06;
+          hdY = nearPlayer ? playerRelYaw * 0.82 : sin(time * 0.7 + ph) * 0.18;
+          hdX = nearPlayer && pauseCheck ? -0.02 : 0.26;
+          aRx = pauseCheck ? 0.45 : 0.74 + turn * 0.10;
+          aRz = -0.10 + turn * 0.08;
+          fRx = 0.62;
+          aLx = 0.66; aLz = 0.12; fLx = 0.52;
+          if (npc.workProps.wrench) {
+            npc.workProps.wrench.position.set(-0.04 + turn * 0.03, 1.19, 0.72);
+            npc.workProps.wrench.rotation.set(PI * 0.42, turn * 0.55, 0.25);
+          }
+          if (npc.workProps.part) {
+            npc.workProps.part.rotation.y += dt * (pauseCheck ? 0 : 0.35);
+          }
+        } else {
+          // Pier Fisherman ("Gus"): steady coastal stance, cranking reel + occasional rod tip jig!
+          const jig = Math.pow(max(0, sin(time * 0.52 + ph)), 10) * 0.26;
+          spX = 0.06 + br;
+          spY = sin(time * 0.45 + ph) * 0.04;
+          hdY = nearPlayer ? playerRelYaw * 0.78 : sin(time * 0.42 + ph) * 0.30;
+          hdX = -0.04 + sin(time * 0.7 + ph) * 0.04;
+          aRx = 0.62 + jig; aRz = -0.08; fRx = 0.55;
+          aLx = 0.58 + sin(time * 3.2 + ph) * 0.08; aLz = 0.10 + cos(time * 3.2 + ph) * 0.06; fLx = 0.60;
+          if (npc.workProps.rodGrp) {
+            npc.workProps.rodGrp.rotation.x = -jig * 0.75 + sin(time * 1.4 + ph) * 0.03;
+          }
+        }
+
+        npc.headYaw += (hdY - npc.headYaw) * min(1, dt * 5.0);
+
+        if (npc.glbAttached && npc.glbBones && npc.glbBaseQ) {
+          const b = npc.glbBones, q0 = npc.glbBaseQ;
+          applyBoneRot(b, q0, 'sp', spX, spY, sin(time * 0.85 + ph) * 0.02);
+          applyBoneRot(b, q0, 'hd', hdX, npc.headYaw, 0);
+          // RPM A-pose arm lowering + natural forward working reach!
+          applyBoneRot(b, q0, 'armL', -aLx, 0, -0.58 + aLz);
+          applyBoneRot(b, q0, 'foreL', -fLx, 0, 0);
+          applyBoneRot(b, q0, 'armR', -aRx, 0, 0.58 + aRz);
+          applyBoneRot(b, q0, 'foreR', -fRx, 0, 0);
+        } else {
+          const ch = npc.fallback;
+          ch.spineGrp.rotation.set(spX, spY, sin(time * 0.85 + ph) * 0.02);
+          ch.hd.rotation.set(hdX, npc.headYaw, 0);
+          ch.armL.rotation.set(-aLx * 0.75, 0, aLz);
+          ch.armR.rotation.set(-aRx * 0.75, 0, aRz);
+          ch.root.position.y = br * 0.45;
+        }
+      }
+    },
+  };
+}
