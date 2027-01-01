@@ -20,6 +20,10 @@ import { createLoungeKit, CAFE_DRINKS } from '../engine/lounge.js';
 import { createLoungeAmbience } from '../engine/ambience.js';
 import { BIKE_DEFS, BIKE_GEO, createBicycleKit } from '../engine/bicycle.js';
 import {
+  BOAT_DEFS, SKIN_DEFS, getBoatDef, getSkinDef,
+  applySkinToMaterialSet, buildBoatVariant,
+} from '../engine/boats.js';
+import {
   createMultiplayerManager,
   makeRoomCode,
   PEER_COLORS,
@@ -58,7 +62,7 @@ R.shadowMap.enabled=true;R.shadowMap.type=T.PCFSoftShadowMap;
 const scene=new T.Scene(),cam=new T.PerspectiveCamera(60,1,.3,6000);scene.fog=new T.Fog(0,260,1550);
 const hemi=new T.HemisphereLight(lin('#90b8df'),lin('#223847'),.82);scene.add(hemi);
 const U={refl:{value:null},res:{value:new T.Vector2()},t:{value:0},night:{value:0},sun:{value:V3(0,1,0)},moon:{value:V3(-0.3,0.38,0.87)},moonVis:{value:1},sunC:{value:new T.Color()},zen:{value:new T.Color()},hor:{value:new T.Color()},deep:{value:lin('#04283c')},shal:{value:lin('#169e94')},
-isl:{value:Array.from({length:6},()=>new T.Vector4(1e6,1e6,1,0))},wk:{value:Array.from({length:32},()=>new T.Vector4())},boatInv:{value:new T.Matrix4()},detail:{value:5},bspeed:{value:0},boostF:{value:0},waveStr:{value:1},windStr:{value:.35},imp:{value:new T.Vector4(0,0,99,0)},wr:{value:Array.from({length:16},()=>new T.Vector4(1e6,1e6,99,0))},wf:{value:Array.from({length:4},()=>new T.Vector4(1e6,1e6,0,0))},uTsunami:{value:new T.Vector4(0,1,1e6,0)},useRefl:{value:1},wkCount:{value:0},wrCount:{value:0}};
+isl:{value:Array.from({length:6},()=>new T.Vector4(1e6,1e6,1,0))},wk:{value:Array.from({length:32},()=>new T.Vector4())},boatInv:{value:new T.Matrix4()},uHullDim:{value:new T.Vector4(1.12,-2.86,3.1,-0.45)},detail:{value:5},bspeed:{value:0},boostF:{value:0},waveStr:{value:1},windStr:{value:.35},imp:{value:new T.Vector4(0,0,99,0)},wr:{value:Array.from({length:16},()=>new T.Vector4(1e6,1e6,99,0))},wf:{value:Array.from({length:4},()=>new T.Vector4(1e6,1e6,0,0))},uTsunami:{value:new T.Vector4(0,1,1e6,0)},useRefl:{value:1},wkCount:{value:0},wrCount:{value:0}};
 
 /* Pre-baked WebP PBR texture bundle (zero startup procedural canvas baking!) */
 const ASSETS=loadPrebakedAssets();
@@ -90,21 +94,21 @@ wd=u=>1.22*(u<.5?.94+.12*u:pow(max(0,1-pow((u-.5)/.5,2.4)),.8)),
 ky=u=>-.45+pow(max(0,u-.6)/.4,2.5)*.95,
 cy=u=>-.1+pow(max(0,u-.55)/.45,2)*.6,
 gy=u=>.55+.2*u*u;
-function loft(a,b,mat,u0=0,u1=1,rows=1,bulge=0,uvs=.45){
+function loft(a,b,mat,u0=0,u1=1,rows=1,bulge=0,uvs=.45,hullUv=false){
  const p=[],uv=[],ix=[],n=88;
  for(const s of[1,-1]){const o=p.length/3;
   for(let i=0;i<=n;i++){const u=u0+(u1-u0)*i/n,A=a(u),B=b(u);
-   for(let j=0;j<=rows;j++){const k=j/rows,x=s*max(0,A[0]+(B[0]-A[0])*k+sin(PI*k)*bulge*min(1,wd(u)));
-    p.push(x,A[1]+(B[1]-A[1])*k,Z(u));uv.push(x*uvs,Z(u)*uvs);}}
+   for(let j=0;j<=rows;j++){const k=j/rows,x=s*max(0,A[0]+(B[0]-A[0])*k+sin(PI*k)*bulge*min(1,wd(u))),y=A[1]+(B[1]-A[1])*k,z=Z(u);
+    p.push(x,y,z);uv.push(hullUv?z*uvs:x*uvs,hullUv?y*uvs+k*.45:z*uvs);}}
   for(let i=0;i<n;i++)for(let j=0;j<rows;j++){const q=o+i*(rows+1)+j,r=q+rows+1;ix.push(q,q+1,r,r,q+1,r+1);}}
  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(ix);g.computeVertexNormals();return add(g,mat);}
 /* hull shells + midnight navy band + crisp vermilion racing pinstripe */
 loft(u=>[0,ky(u)],u=>[wd(u)*.87,cy(u)],red,0,1,4);
-loft(u=>[wd(u)*.87,cy(u)],u=>[wd(u),gy(u)],white,0,1,10,.052);
+loft(u=>[wd(u)*.87,cy(u)],u=>[wd(u),gy(u)],white,0,1,10,.052,.36,true);
 loft(u=>[wd(u)*.918+.054*min(1,wd(u)),cy(u)+(gy(u)-cy(u))*.36],u=>[wd(u)*.96+.051*min(1,wd(u)),cy(u)+(gy(u)-cy(u))*.68],navy);
 loft(u=>[wd(u)*.91+.054*min(1,wd(u)),cy(u)+(gy(u)-cy(u))*.28],u=>[wd(u)*.92+.054*min(1,wd(u)),cy(u)+(gy(u)-cy(u))*.35],accentPaint);
 /* bow deck + inset teak walkway + anchor hatch + sunpad */
-loft(u=>[wd(u),gy(u)],u=>[0,gy(u)+.14],white,.62,1,8);
+loft(u=>[wd(u),gy(u)],u=>[0,gy(u)+.14],white,.62,1,8,0,.36,true);
 loft(u=>[wd(u)*.26,gy(u)+.145],u=>[0,gy(u)+.152],wood,.66,.95,2,0,.7);
 loft(u=>[wd(u),gy(u)],u=>[wd(u)-.2,gy(u)+.025],white,0,.62,2);
 loft(u=>[wd(u)-.2,gy(u)+.025],u=>[wd(u)-.25,0],white,0,.62,2);
@@ -503,7 +507,8 @@ function installGLBCrew(gltf,idx,label,quiet){
  if(men[idx].isGLB&&men[idx].g.parent)men[idx].g.parent.remove(men[idx].g);
  if(men[idx].mixer)men[idx].mixer.stopAllAction();
  procMen[idx].g.visible=false;boat.add(holder);
- men[idx]={g:holder,hd,sp,baseHdQ:hd.quaternion.clone(),baseSpQ:sp?sp.quaternion.clone():null,mixer,isGLB:true,by:holder.position.y,hy:0,hx:0,bones,standBones,standQuats,standParentInv,standRawPos,seatedQuats,seatedRawPos,seatX,soleH,toeSoleH,fingerIdx,pullStrain:0,haulBlend:0,jumpW:0,footLift:0};
+ men[idx]={g:holder,hd,sp,baseHdQ:hd.quaternion.clone(),baseSpQ:sp?sp.quaternion.clone():null,mixer,isGLB:true,by:holder.position.y,hy:0,hx:0,bones,standBones,standQuats,standParentInv,standRawPos,seatedQuats,seatedRawPos,seatX,seatZ:0,soleH,toeSoleH,fingerIdx,pullStrain:0,haulBlend:0,jumpW:0,footLift:0};
+ if(typeof applyCrewSeatOffsets==='function')applyCrewSeatOffsets();
  if(idx===0){drv=men[0].g;ensureHumanRigState(men[0]);}
  /* Shopkeepers & pier fishermen intentionally keep unique character builds & personalities! */
  if($('p_glb_rst'))$('p_glb_rst').hidden=false;
@@ -746,6 +751,14 @@ add(new T.BoxGeometry(.64,.025,.7),chrome,0,.805,Z(.8)).rotation.x=-.05;
 add(new T.BoxGeometry(.56,.03,.62),PM('#0a1520',.04,.85),0,.815,Z(.8)).rotation.x=-.05;
 /* single shared warm cockpit light for night voyages (no extra shader per rival boat) */
 const boatLight=new T.PointLight(lin('#ffdfb0'),0,7,2);scene.add(boatLight);
+/* Wrap original OW·01 hull, arch, engines & trim in ow01Hull so fleet hulls swap cleanly while preserving crew GLBs! */
+const ow01Hull=new T.Group();ow01Hull.name='boat_ow01';
+for(const ch of [...boat.children]){if(!ch.userData||!ch.userData._isProcCrew)ow01Hull.add(ch);}
+boat.add(ow01Hull);
+const boatVariants=new Map();
+let activeBoatId='ow01',curBoat=BOAT_DEFS[0],boatsOwned=new Set(['ow01']),shopTab='fleet';
+let activeMot=mot,activeMotUnits=motUnits,activeProps=props,activeWheel=wheel,activeThrot=throt,activeRadome=radome;
+let activeDeckLedM=deckLedM,activeUnderGlowM=underGlowM,activeHeadLedM=headLedM,activeMastGlowM=mastGlowM,activeFlagMesh=null;
 const sl=new T.DirectionalLight();sl.castShadow=true;sl.shadow.mapSize.set(1024,1024);Object.assign(sl.shadow.camera,{left:-5,right:5,top:5,bottom:-5,near:1,far:40});sl.shadow.bias=-.0004;sl.shadow.normalBias=.03;sl.target=boat;scene.add(sl);
 
 /* big realistic islands & interactive harbor villages */
@@ -2396,23 +2409,60 @@ function syncRadio(){
 const K={},S={x:0,z:0,y:0,h:0,vx:0,vz:0,vy:0,p:0,pv:0,r:0,rv:0,air:0,pw:0,peakY:0};
 let shake=0,splashLens=0,spd=0,best=0,bestH=0,score=0,beacons=0,combo=0,comboT=0,bestCombo=0,rampsJumped=0,boost=100,boostOn=false,boostF=0,rampCool=0,onRamp=false,flying=false,tmsg,camDip=0,camDipV=0,cavT=0,bowArm=0,bowSlapT=0,landDelay=0;
 let cash=0,upg={eng:0,bst:0,trim:0},paint='white',paintsOwned=new Set(['white']),bikesOwned=new Set(),activeBike='cruiser',looted=new Set(),lookouts=new Set(),drinkT=0;
-const PAINTS=[
- {id:'white',n:'Riviera White',c:0,w:'#F4F1EA',nv:'#121821',ac:'#FF4D1C'},
- {id:'coral',n:'Vermilion Sport',c:350,w:'#FF4D1C',nv:'#141413',ac:'#F4F1EA'},
- {id:'carbon',n:'Midnight Carbon',c:500,w:'#20242B',nv:'#0B0C0E',ac:'#FF4D1C'},
- {id:'lagoon',n:'Teal Lago',c:650,w:'#186A6E',nv:'#0F2329',ac:'#F4D06F'},
- {id:'gold',n:'Sunburst Gold',c:900,w:'#D8A13E',nv:'#1E1A16',ac:'#F4F1EA'}
-];
+const PAINTS=SKIN_DEFS;
 const UPG_DEFS=[
  {k:'eng',n:'Twin-Turbo Outboards',d:'+16% speed & +22% thrust per tier',costs:[300,650,1100]},
  {k:'bst',n:'Hydro-Boost Tank',d:'+28% recharge & longer burn per tier',costs:[250,550,950]},
  {k:'trim',n:'Airfoil Trim Fins',d:'Sharper carving & softer splashdowns',costs:[400,850]}
 ];
 const fmtCash=n=>'$'+round(n).toLocaleString('en-US');
-function applyPaint(id){const p=PAINTS.find(x=>x.id===id)||PAINTS[0];paint=p.id;white.color.copy(lin(p.w));navy.color.copy(lin(p.nv));accentPaint.color.copy(lin(p.ac));}
+function applyPaint(id){
+ const p=getSkinDef(id);paint=p.id;
+ applySkinToMaterialSet(p,{primary:white,secondary:navy,accent:accentPaint},lin);
+ if(typeof mpNet!=='undefined'&&mpNet)mpNet.setLoadout(activeBoatId,paint);}
+function applyCrewSeatOffsets(){
+ const seats=curBoat.crew||[{x:-.46,y:0,z:0},{x:.46,y:0,z:0}];
+ for(let i=0;i<2;i++){
+  const m=men[i];if(!m)continue;
+  const st=seats[i]||seats[0];
+  m.seatX=st.x;m.by=st.y;m.seatZ=st.z;
+  const busy=(i===0&&onFoot)||(i===1&&typeof helper!=='undefined'&&helper.active);
+  if(!busy&&m.g.parent===boat){m.g.position.set(st.x,st.y,st.z);m.g.rotation.set(0,0,0);}
+ }}
+function getBoatVariantEntry(def,matSet){
+ const m=matSet||{white,navy,accentPaint};
+ return buildBoatVariant(def,{
+  T,lin,V3,white:m.white,navy:m.navy,red,accentPaint:m.accentPaint,
+  chrome,darkMetal,black,leather,wood,glass,winGlowM:typeof winGlowM!=='undefined'?winGlowM:mastGlowM,flagT,glow
+ });}
+function switchBoat(id,quiet){
+ const def=getBoatDef(id);
+ activeBoatId=def.id;curBoat=def;
+ ow01Hull.visible=def.id==='ow01';
+ for(const [vid,ent] of boatVariants)ent.group.visible=vid===def.id;
+ if(def.id==='ow01'){
+  activeMot=mot;activeMotUnits=motUnits;activeProps=props;activeWheel=wheel;activeThrot=throt;activeRadome=radome;
+  activeDeckLedM=deckLedM;activeUnderGlowM=underGlowM;activeHeadLedM=headLedM;activeMastGlowM=mastGlowM;activeFlagMesh=null;
+ }else{
+  let ent=boatVariants.get(def.id);
+  if(!ent){
+   ent=getBoatVariantEntry(def);
+   if(ent.flagMesh)ent.flagMesh.userData.r0=ent.flagMesh.rotation.y;
+   boat.add(ent.group);boatVariants.set(def.id,ent);
+  }
+  ent.group.visible=true;
+  activeMot=ent.mot;activeMotUnits=ent.motUnits;activeProps=ent.props;activeWheel=ent.wheel;activeThrot=ent.throt;activeRadome=ent.radome;
+  activeDeckLedM=ent.deckLedM;activeUnderGlowM=ent.underGlowM;activeHeadLedM=ent.headLedM;activeMastGlowM=ent.mastGlowM;activeFlagMesh=ent.flagMesh||null;
+ }
+ U.uHullDim.value.set(...def.cutout);
+ if(typeof bowKnot!=='undefined'&&bowKnot)bowKnot.position.set(...def.bowAnchor);
+ if(typeof setHullScuff==='function')setHullScuff(def.scuff&&hullHp<70);
+ applyCrewSeatOffsets();
+ applyPaint(paint);
+ if(!quiet)toast(`Launched ${def.n} (${def.cls})!`);}
 /* save / load progress & preferences */
 const SAVE_KEY='ow-save',ikey=o=>Math.round(o.x)+','+Math.round(o.z);
-function save(){try{localStorage.setItem(SAVE_KEY,JSON.stringify({best,bestH,score,beacons,bestCombo,rampsJumped,cash,upg,paint,paintsOwned:[...paintsOwned],bikesOwned:[...bikesOwned],activeBike,looted:[...looted],lookouts:[...lookouts],found:[...found],todMode,mode,qIdx,qv:3,rageGrade,muted,radIdx,radVol,waveStr,windStr}));localStorage.setItem('ow-air',best);}catch(e){}}
+function save(){try{localStorage.setItem(SAVE_KEY,JSON.stringify({best,bestH,score,beacons,bestCombo,rampsJumped,cash,upg,paint,paintsOwned:[...paintsOwned],activeBoatId,boatsOwned:[...boatsOwned],bikesOwned:[...bikesOwned],activeBike,looted:[...looted],lookouts:[...lookouts],found:[...found],todMode,mode,qIdx,qv:3,rageGrade,muted,radIdx,radVol,waveStr,windStr}));localStorage.setItem('ow-air',best);}catch(e){}}
 function loadSave(){
  try{const raw=localStorage.getItem(SAVE_KEY);if(raw){const d=JSON.parse(raw);
   if(Number.isFinite(d.best))best=d.best;if(Number.isFinite(d.bestH))bestH=d.bestH;
@@ -2422,6 +2472,8 @@ function loadSave(){
   if(d.upg&&typeof d.upg==='object'){upg.eng=clamp(d.upg.eng|0,0,3);upg.bst=clamp(d.upg.bst|0,0,3);upg.trim=clamp(d.upg.trim|0,0,2);}
   if(Array.isArray(d.paintsOwned)){paintsOwned=new Set(d.paintsOwned.map(String));paintsOwned.add('white');}
   if(typeof d.paint==='string'&&paintsOwned.has(d.paint))paint=d.paint;
+  if(Array.isArray(d.boatsOwned)){boatsOwned=new Set(d.boatsOwned.map(String));boatsOwned.add('ow01');}
+  if(typeof d.activeBoatId==='string'&&boatsOwned.has(d.activeBoatId)&&BOAT_DEFS.some(b=>b.id===d.activeBoatId))activeBoatId=d.activeBoatId;
   if(Array.isArray(d.bikesOwned))d.bikesOwned.forEach(k=>bikesOwned.add(String(k)));
   if(typeof d.activeBike==='string'&&BIKE_DEFS.some(b=>b.id===d.activeBike))activeBike=d.activeBike;
   if(Array.isArray(d.looted))d.looted.forEach(k=>looted.add(String(k)));
@@ -2518,7 +2570,7 @@ try{best=+localStorage.getItem('ow-air')||0;}catch(e){}
  function repairSound(){
   if(!AC||muted)return;const t=AC.currentTime;
   for(let k=0;k<3;k++)tone(780+k*220,k*.14,.09,.12,420+k*90);}
- function getBowAnchorW(out){return out.set(0,gy(.98)+.15,Z(.99)+.17).applyMatrix4(boat.matrixWorld);}
+ function getBowAnchorW(out){const a=curBoat.bowAnchor;return out.set(a[0],a[1],a[2]).applyMatrix4(boat.matrixWorld);}
  function getRopeAnchors(){
   const m=men[0],hb=m.haulBlend||0,fwX=sin(footYaw),fwZ=cos(footYaw),lfX=cos(footYaw),lfZ=-sin(footYaw);
   if(m.isGLB&&m.bones&&m.bones.handL&&m.bones.handR){
@@ -2698,13 +2750,13 @@ try{best=+localStorage.getItem('ow-air')||0;}catch(e){}
   a.gain.setValueAtTime(.001,t);a.gain.linearRampToValueAtTime(.045*v,t+.04);a.gain.exponentialRampToValueAtTime(.001,t+d);
   s.connect(f);f.connect(a);a.connect(MG);s.start(t,random());s.stop(t+d+.02);}
  function repairBoat(free){
-  if(!boatDamaged&&hullHp>=100){toast('OW·01 hull is already healthy');return;}
+  if(!boatDamaged&&hullHp>=100){toast(`${curBoat.n} hull is already healthy`);return;}
   if(!free&&cash<120){free=true;}
   if(!free){cash-=120;hullHp=100;save();}else hullHp=max(hullHp,65);
   boatDamaged=false;S.r=0;setHullScuff(false);repairSound();
   for(let i=0;i<36;i++){const wp=V3(random()*.6-.3,.8,-3.1).applyMatrix4(boat.matrixWorld);emitFx(wp.x,wp.y,wp.z,random()*4-2,1.5+random()*3.5,random()*4-2,.35+random()*.25,.08,1,.78,.28,14);}
   setTimeout(()=>boatHorn(),280);
-  toast(free?'Emergency hull patch done! Engine ready':'OW·01 fully repaired! (-$120)');}
+  toast(free?'Emergency hull patch done! Engine ready':`${curBoat.n} fully repaired! (-$120)`);}
  function ropeSound(){if(!AC||muted)return;const t=AC.currentTime,s=AC.createBufferSource(),f=AC.createBiquadFilter(),a=AC.createGain();s.buffer=nb;f.type='bandpass';f.frequency.value=920;a.gain.setValueAtTime(.14,t);a.gain.exponentialRampToValueAtTime(.001,t+.16);s.connect(f);f.connect(a);a.connect(MG);s.start(t,random());s.stop(t+.18);}
 const footPos=V3(0,0,0),walker=new T.Group();walker.visible=false;scene.add(walker);
 const _gxAx=V3(1,0,0),_gyAx=V3(0,1,0),_gzAx=V3(0,0,1),_gq1=new T.Quaternion(),_gq2=new T.Quaternion(),_gqP=new T.Quaternion();
@@ -2751,10 +2803,11 @@ function resetPassengerSeat(){
   if(m.tHipsRestLocal&&m.bones.hips)m.bones.hips.position.copy(m.tHipsRestLocal);
   m.standBones.forEach((b,i)=>b.quaternion.copy(m.seatedQuats[i]));
   m.bones.raw.position.copy(m.seatedRawPos);
-  m.g.position.set(m.seatX,m.by,0);m.g.rotation.set(0,0,0);
+  m.g.position.set(m.seatX,m.by,m.seatZ||0);m.g.rotation.set(0,0,0);
   if(m.g.parent!==boat)boat.add(m.g);
  }else{
-  m.g.position.set(.46,0,0);m.g.rotation.set(0,0,0);procMen[1].g.visible=true;}}
+  const st=(curBoat.crew&&curBoat.crew[1])||{x:.46,y:0,z:0};
+  m.g.position.set(st.x,st.y,st.z);m.g.rotation.set(0,0,0);procMen[1].g.visible=true;}}
 /* === OBSTACLE & SHORELINE CLEARANCE PROBE FOR AUTONOMOUS VALET DRIVING === */
 function valetHazard(o,x,z,rad=2.35,minSh=2.1){
  const sh=shoreOf(o,x,z);
@@ -3937,14 +3990,16 @@ function footSurfType(o,x,z,waterDepth){
 /* partial hull damage; returns true once the hull is destroyed */
 function damageHull(dmg,msg){
  if(typeof MP!=='undefined'&&MP.on)return false;
- hullHp=max(0,Math.round(hullHp-dmg));
- if(hullHp<70)setHullScuff(true);
+ const scaled=dmg/max(.4,curBoat.hullArmor||1);
+ hullHp=max(0,Math.round(hullHp-scaled));
+ if(hullHp<70&&curBoat.scuff)setHullScuff(true);
  if(hullHp>0)toast(`${msg} · Hull ${hullHp}%`);
  return hullHp<=0;}
 /* rocks & walls: cancel only the speed going INTO them, so glancing hits slide past */
 function hitSolid(o){
  const fx=sin(S.h),fz=cos(S.h);let worst=0;
- for(const[off,rad]of[[2.8,.9],[0,1.5]]){
+ const offs=curBoat.colOffs||[[2.8,.9],[0,1.5]];
+ for(const[off,rad]of offs){
   const p={x:S.x+fx*off,z:S.z+fz*off},ox=p.x,oz=p.z;
   resolveCols(o,p,rad);
   const px=p.x-ox,pz=p.z-oz,L=hypot(px,pz);
@@ -4284,9 +4339,9 @@ function exitFoot(quiet){if(typeof resetEnvFoot==='function'){resetEnvFoot(0);re
   if(m.tHipsRestLocal&&m.bones.hips)m.bones.hips.position.copy(m.tHipsRestLocal);
   m.standBones.forEach((b,i)=>b.quaternion.copy(m.seatedQuats[i]));
   m.bones.raw.position.copy(m.seatedRawPos);
-  m.g.position.set(m.seatX,m.by,0);m.g.rotation.set(0,0,0);
+  m.g.position.set(m.seatX,m.by,m.seatZ||0);m.g.rotation.set(0,0,0);
   boat.add(m.g);
- }else{procMen[0].g.visible=true;}
+ }else{procMen[0].g.visible=true;applyCrewSeatOffsets();}
  ropeMesh.visible=false;procWalker.visible=false;walker.visible=false;
  Object.assign(sl.shadow.camera,{left:-5,right:5,top:5,bottom:-5,far:40});sl.shadow.camera.updateProjectionMatrix();sl.target=boat;
  footIsle=null;camH=S.h;
@@ -5096,20 +5151,63 @@ function renderShop(){
   const b=document.createElement('button');b.type='button';b.className='sh_btn '+(cls||'');b.textContent=btnText;b.disabled=!!dis;b.onclick=onClick;r.appendChild(b);
   body.appendChild(r);};
  if(shopOpen.type==='shop'){
-  mkSec('Hull & Engine Status');
-  mkRow({n:boatDamaged?'Repair Damaged Hull & Engine':'Hull & Engine Condition',d:boatDamaged?'Required before sailing or whistling boat':`Healthy (${hullHp}% integrity)`,
-   btnText:boatDamaged||hullHp<100?(cash>=120?'$120':'PATCH'):'OK',cls:boatDamaged||hullHp<100?'buy':'own',dis:!boatDamaged&&hullHp>=100,
-   onClick:()=>{repairBoat(cash<120);renderShop();}});
-  mkSec('Performance Upgrades');
-  UPG_DEFS.forEach(u=>{const lv=upg[u.k],mx=u.costs.length,cost=lv<mx?u.costs[lv]:0;
-   mkRow({n:u.n,d:lv<mx?`${u.d} · Tier ${lv+1}/${mx}`:`Maxed out (${mx}/${mx})`,pips:lv,maxPips:mx,
-    btnText:lv<mx?fmtCash(cost):'MAX',cls:lv<mx?(cash>=cost?'buy':''):'own',dis:lv>=mx||cash<cost,
-    onClick:()=>{if(cash<cost||lv>=mx)return;cash-=cost;upg[u.k]++;save();chime(3);toast(`${u.n} upgraded to Tier ${upg[u.k]}!`);renderShop();}});});
-  mkSec('Hull Paint Liveries');
-  PAINTS.forEach(p=>{const own=paintsOwned.has(p.id),eq=paint===p.id;
-   mkRow({n:p.n,d:eq?'Equipped on OW·01':own?'Owned · tap to apply':'Clearcoat metallic livery',sw:p.w,
-    btnText:eq?'ACTIVE':own?'EQUIP':fmtCash(p.c),cls:eq?'own':own?'':(cash>=p.c?'buy':''),dis:eq||(!own&&cash<p.c),
-    onClick:()=>{if(!own){if(cash<p.c)return;cash-=p.c;paintsOwned.add(p.id);toast(`Unlocked ${p.n}!`);}else toast(`Equipped ${p.n}`);applyPaint(p.id);save();chime(2);renderShop();}});});
+  const tabs=document.createElement('div');tabs.className='sh_tabs';
+  for(const[id,lbl]of[['fleet','Fleet (6)'],['skins','Skins (12)'],['upg','Upgrades']]){
+   const tb=document.createElement('button');tb.type='button';tb.textContent=lbl;
+   tb.className=shopTab===id?'act':'';tb.onclick=()=>{shopTab=id;renderShop();};
+   tabs.appendChild(tb);
+  }
+  body.appendChild(tabs);
+  if(shopTab==='fleet'){
+   mkSec(`Fleet · Active: ${curBoat.n}`);
+   BOAT_DEFS.forEach(b=>{
+    const own=boatsOwned.has(b.id),eq=activeBoatId===b.id;
+    const r=document.createElement('div');r.className='sh_row';
+    const sw=document.createElement('span');sw.className='sh_sw rect';sw.style.background=b.sw;r.appendChild(sw);
+    const info=document.createElement('div');info.className='sh_info';
+    const st=b.stats||{spd:60,hnd:60,stab:60,arm:60};
+    info.innerHTML=`<div class="sh_n">${b.n}<span class="sh_tag">${b.cls}</span></div><div class="sh_d">${b.d}</div><div class="sh_stats"><span class="sh_stat">SPD<i><b style="width:${st.spd}%"></b></i></span><span class="sh_stat">HND<i><b style="width:${st.hnd}%"></b></i></span><span class="sh_stat">STAB<i><b style="width:${st.stab}%"></b></i></span><span class="sh_stat">ARM<i><b style="width:${st.arm}%"></b></i></span></div>`;
+    r.appendChild(info);
+    const bt=document.createElement('button');bt.type='button';
+    bt.className='sh_btn '+(eq?'own':own?'':(cash>=b.c?'buy':''));
+    bt.textContent=eq?'ACTIVE':own?'LAUNCH':fmtCash(b.c);
+    bt.disabled=eq||(!own&&cash<b.c);
+    bt.onclick=()=>{
+     if(!own){if(cash<b.c)return;cash-=b.c;boatsOwned.add(b.id);chime(4);}
+     else chime(2);
+     hullHp=100;boatDamaged=false;
+     switchBoat(b.id);save();renderShop();
+    };
+    r.appendChild(bt);body.appendChild(r);
+   });
+  }else if(shopTab==='skins'){
+   mkSec(`Hull Skins & Liveries · ${curBoat.n}`);
+   const grid=document.createElement('div');grid.className='sh_skins';
+   SKIN_DEFS.forEach(p=>{
+    const own=paintsOwned.has(p.id),eq=paint===p.id;
+    const card=document.createElement('button');card.type='button';
+    card.className='sh_skin'+(eq?' sel':'');
+    card.disabled=eq||(!own&&cash<p.c);
+    card.innerHTML=`<span class="sh_skin_bar" style="background:${p.sw}"></span><div class="sh_skin_meta"><div style="min-width:0"><div class="sh_skin_nm">${p.n}</div><div class="sh_skin_tg">${p.tag}</div></div><span class="sh_skin_bt ${eq?'own':own?'':(cash>=p.c?'buy':'')}">${eq?'ACTIVE':own?'EQUIP':fmtCash(p.c)}</span></div>`;
+    card.onclick=()=>{
+     if(!own){if(cash<p.c)return;cash-=p.c;paintsOwned.add(p.id);toast(`Unlocked ${p.n}!`);}
+     else toast(`Equipped ${p.n} on ${curBoat.n}`);
+     applyPaint(p.id);save();chime(2);renderShop();
+    };
+    grid.appendChild(card);
+   });
+   body.appendChild(grid);
+  }else{
+   mkSec('Hull & Engine Status');
+   mkRow({n:boatDamaged?'Repair Damaged Hull & Engine':'Hull & Engine Condition',d:boatDamaged?'Required before sailing or whistling boat':`${curBoat.n} · ${hullHp}% integrity`,
+    btnText:boatDamaged||hullHp<100?(cash>=120?'$120':'PATCH'):'OK',cls:boatDamaged||hullHp<100?'buy':'own',dis:!boatDamaged&&hullHp>=100,
+    onClick:()=>{repairBoat(cash<120);renderShop();}});
+   mkSec('Performance Upgrades (Shared Fleet)');
+   UPG_DEFS.forEach(u=>{const lv=upg[u.k],mx=u.costs.length,cost=lv<mx?u.costs[lv]:0;
+    mkRow({n:u.n,d:lv<mx?`${u.d} · Tier ${lv+1}/${mx}`:`Maxed out (${mx}/${mx})`,pips:lv,maxPips:mx,
+     btnText:lv<mx?fmtCash(cost):'MAX',cls:lv<mx?(cash>=cost?'buy':''):'own',dis:lv>=mx||cash<cost,
+     onClick:()=>{if(cash<cost||lv>=mx)return;cash-=cost;upg[u.k]++;save();chime(3);toast(`${u.n} upgraded to Tier ${upg[u.k]}!`);renderShop();}});});
+  }
  }else if(shopOpen.type==='fuel'){
   mkSec('Dock Services');
   mkRow({n:'Nitro Overcharge',d:'Fill boost tank to 100% instantly',btnText:boost>=99?'FULL':fmtCash(100),cls:boost>=99?'own':(cash>=100?'buy':''),dis:boost>=99||cash<100,
@@ -5215,9 +5313,10 @@ function rampAt(x,z){
  return null;}
 function toast(s){const m=$('msg');m.textContent=s;m.style.opacity=1;clearTimeout(tmsg);tmsg=setTimeout(()=>m.style.opacity=0,2400);}
 function step(dt){
+ const bp=curBoat,hL=bp.halfLen,hB=bp.halfBeam;
  const fx=sin(S.h),fz=cos(S.h),th=(K.up?1:0)-(K.dn?1:0),st=(K.lf?1:0)-(K.rt?1:0);
  const at=(f,l)=>wave(S.x+fx*f+fz*l,S.z+fz*f-fx*l);
- const hb=at(2.4,0),hs=at(-2.4,0),hl=at(0,1.1),hr=at(0,-1.1),wy=(hb+hs+hl+hr)/4;
+ const hb=at(hL,0),hs=at(-hL,0),hl=at(0,hB),hr=at(0,-hB),wy=(hb+hs+hl+hr)/4;
  const tw=U.uTsunami.value,tsuOn=tw.w>.5;
  const wv=clamp((wy-S.pw)/dt,tsuOn?-18:-9,tsuOn?32:9);S.pw=wy;
  let v=S.vx*fx+S.vz*fz,lat=S.vx*fz-S.vz*fx;
@@ -5226,9 +5325,9 @@ function step(dt){
  const rm=rampAt(S.x,S.z),hitRamp=rm&&S.y>=rm.ry-1.5&&S.y<=rm.ry+1.1;
  const surfY=hitRamp?max(wy,rm.ry):wy,depth=surfY-S.y,fall=-S.vy;
  const rDir=rm?sin(S.h)*sin(rm.r.ang)+cos(S.h)*cos(rm.r.ang):0;
- const slope=hitRamp&&abs(rDir)>.3?rm.slp*(rDir>0?1:-1):clamp(atan((hb-hs)/4.8),tsuOn?-.78:-.48,tsuOn?.78:.48);
- /* 4-corner hull hydrostatics: real bow / stern / chine submersion */
- const yBow=S.y+sin(S.p)*2.4,yStern=S.y-sin(S.p)*2.4,yPort=S.y+sin(S.r)*1.1,yStbd=S.y-sin(S.r)*1.1;
+ const slope=hitRamp&&abs(rDir)>.3?rm.slp*(rDir>0?1:-1):clamp(atan((hb-hs)/(hL*2)),tsuOn?-.78:-.48,tsuOn?.78:.48);
+ /* 4-corner hull hydrostatics: real bow / stern / chine submersion scaled per vessel */
+ const yBow=S.y+sin(S.p)*hL,yStern=S.y-sin(S.p)*hL,yPort=S.y+sin(S.r)*hB,yStbd=S.y-sin(S.r)*hB;
  const dBow=hitRamp?0:max(0,hb-yBow),dStern=hitRamp?0:max(0,hs-yStern),dPort=hitRamp?0:max(0,hl-yPort),dStbd=hitRamp?0:max(0,hr-yStbd);
  const imm=(dBow+dStern)*.35+(dPort+dStbd)*.15,anyWet=hitRamp||dBow>.04||dStern>.04||dPort>.04||dStbd>.04;
  onRamp=!!hitRamp;flying=!beached&&!anyWet&&depth<-.18;
@@ -5240,29 +5339,29 @@ function step(dt){
  S.vy-=(19+7*clamp(-S.vy*.5,0,1))*dt;
  if(hitRamp){
   S.y=max(S.y,rm.ry);const rv=max(0,v*(rDir>0?1:-1));
-  if(rm.u>.84&&rv>9&&rampCool<=0){S.vy=min(13.5,max(S.vy,rv*sin(rm.slp)*.65+3.2));boost=min(100,boost+18);rampsJumped++;save();rampCool=.65;shake=max(shake,.22);toast('Ramp launch! +Boost');if(AC)tone(360,0,.35,.18,740);}
-  else S.vy=min(13.5,max(S.vy,rv*sin(rm.slp)*.85*(rDir>0?1:-1)));
+  if(rm.u>.84&&rv>9&&rampCool<=0){S.vy=min(14.5,max(S.vy,rv*sin(rm.slp)*(.68/Math.sqrt(max(.45,bp.mass)))+3.2));boost=min(100,boost+18);rampsJumped++;save();rampCool=.65;shake=max(shake,.22);toast('Ramp launch! +Boost');if(AC)tone(360,0,.35,.18,740);}
+  else S.vy=min(14.5,max(S.vy,rv*sin(rm.slp)*.85*(rDir>0?1:-1)));
  }else if(anyWet){
-  /* progressive deep-V buoyancy + quadratic hydrodynamic entry drag (scaled so OW·01 climbs steep tsunami walls!) */
+  /* progressive per-hull buoyancy + quadratic hydrodynamic entry drag */
   const relVy=S.vy-wv;
-  S.vy+=min(imm,tsuOn?6.0:2.2)*(tsuOn?130:92)*dt;
+  S.vy+=min(imm,tsuOn?6.0:2.2)*(tsuOn?bp.buoyKTsu:bp.buoyK)*dt;
   if(relVy<0)S.vy+=min(-relVy*.96,min(tsuOn?3.0:1.8,imm*(tsuOn?1.75:1.45))*(-relVy*relVy)*(tsuOn?.38:.32)*dt);
-  S.vy+=(wv-S.vy)*min(1,((tsuOn?5.0:2.6)+imm*(tsuOn?6.0:4.))*dt);
+  S.vy+=(wv-S.vy)*min(1,((tsuOn?5.0:bp.vertDamp)+imm*(tsuOn?6.0:bp.immDamp))*dt);
   if(v>20&&wv>1.5&&depth<.42&&S.air===0)S.vy=min(tsuOn?24:10.2,max(S.vy,wv*.94));}
  S.y=max(S.y+S.vy*dt,hitRamp?rm.ry:wy-(tsuOn?.65:2.3));
  /* secondary bow slap after a stern-first touchdown */
- if(bowArm>0){bowSlapT+=dt;if(dBow>.09&&bowSlapT>.08){const bk=clamp(abs(S.pv)*2.4+fall*.35,2.5,8.5);splashCurtain(bk,true,false,.52);splashSound(bk*.65,.45);camDipV+=min(2.4,bk*.24);shake=max(shake,min(.45,bk*.05));U.imp.value.set(S.x+fx*2.2,S.z+fz*2.2,0,clamp(bk/12,.25,.7));bowArm=0;}else if(bowSlapT>.95)bowArm=0;}
+ if(bowArm>0){bowSlapT+=dt;if(dBow>.09&&bowSlapT>.08){const bk=clamp(abs(S.pv)*2.4+fall*.35,2.5,8.5);splashCurtain(bk,true,false,.52);splashSound(bk*.65,.45);camDipV+=min(2.4,bk*.24);shake=max(shake,min(.45,bk*.05));U.imp.value.set(S.x+fx*(hL*.92),S.z+fz*(hL*.92),0,clamp(bk/12,.25,.7));bowArm=0;}else if(bowSlapT>.95)bowArm=0;}
  if(flying){S.air+=dt;S.peakY=max(S.peakY,max(0,S.y-wy));if(S.air<1.8)boost=min(100,boost+8*dt);}
  else{if(S.air>.32&&anyWet){
    const relP=S.p-slope,err=abs(relP),hit=max(0,wv-S.vy+fall*.55),pk=S.peakY,at_=S.air;
    const noseDown=relP<-.18,sternFirst=relP>.14,flat=clamp(1-abs(relP-.04)*1.6,.2,1);
    shake=min(tsuOn?.75:1.3,hit*.06+err*.75);splashLens=min(1,max(splashLens,hit*.07));camDipV+=min(5.2,hit*.42+flat*.9);
    splashCurtain(hit,noseDown,sternFirst,tsuOn?.52:1);splashSound(hit,flat);
-   U.imp.value.set(S.x+fx*(noseDown?1.6:sternFirst?-1.6:0),S.z+fz*(noseDown?1.6:sternFirst?-1.6:0),0,clamp(hit/8.5,.32,1.45));
+   U.imp.value.set(S.x+fx*(noseDown?hL*.68:sternFirst?-hL*.68:0),S.z+fz*(noseDown?hL*.68:sternFirst?-hL*.68:0),0,clamp(hit/8.5,.32,1.45));
    cavT=clamp(hit*.075,.18,.68);landDelay=.24;
-   if(noseDown){/* bow stuffs into wave: strong braking + upward rebound */
+   if(noseDown){
     v*=1-min(.44,(-relP)*.62);S.pv=min(3.2,S.pv+min(2.8,(-relP)*hit*.34));
-   }else if(sternFirst){/* stern squats & cushions, arming delayed bow slap */
+   }else if(sternFirst){
     v*=1-min(.14,err*.22);S.pv*=.45;bowArm=1;bowSlapT=0;
    }else{v*=1-min(.28,err*.48);S.pv*=.38;}
    let lbl='Smooth!',landCash=0;if(err<.15||(sternFirst&&relP<.28)){lbl='Perfect!';boost=min(100,boost+36);v*=1.05;landCash=100;cash+=landCash;}else if(err<.34){lbl='Smooth!';boost=min(100,boost+20);}else{lbl=noseDown?'Bow stuff!':'Hard slap!';}
@@ -5270,30 +5369,29 @@ function step(dt){
    toast(`${rec}${lbl} ${at_.toFixed(2)} s · ${pk.toFixed(1)} m${landCash?' · +$'+landCash:''}`);}
   S.air=0;S.peakY=0;}
  if(!flying){
-  const dryStuck=beached&&beachIsle&&shoreOf(beachIsle,S.x,S.z)<-1.5;
+  const dryStuck=beached&&beachIsle&&shoreOf(beachIsle,S.x,S.z)<bp.dryStuckCut;
   const engDead=boatDamaged;
   const engMul=1+upg.eng*.2,topMul=1+upg.eng*.15,trimMul=1+upg.trim*.14;
   const draftMul=(MP.on&&MP.drafting)?1.12:1;
-  const drvT=(dryStuck||engDead)?0:(boostOn?27:th>0?13:th<0?-7:0)*engMul*draftMul*(.55+.0045*hullHp),dragK=(boostOn?.0072:.0095)/((topMul*draftMul)*(topMul*draftMul));
-  if(engDead&&th!==0&&beachToastCool<=0){beachToastCool=3.8;sputterSound();toast('Engine damaged! [E] Step ashore & repair OW·01');}
-  v+=drvT*(cavT>0?.55:1)*dt;v-=(v*abs(v)*dragK+v*.12)*dt;v=max(v,-7);lat*=exp(-3*trimMul*dt);
-  /* Tsunami crest riding surge & lateral wall push (applied to v/lat so it actually moves OW·01!) */
+  const drvT=(dryStuck||engDead)?0:(boostOn?bp.boostThrust:th>0?bp.thrust:th<0?-bp.revThrust:0)*engMul*draftMul*(.55+.0045*hullHp),dragK=(boostOn?bp.boostDragK:bp.dragK)/((topMul*draftMul)*(topMul*draftMul));
+  if(engDead&&th!==0&&beachToastCool<=0){beachToastCool=3.8;sputterSound();toast(`Engine damaged! [E] Step ashore & repair ${bp.n}`);}
+  v+=drvT*(cavT>0?.55:1)*dt;v-=(v*abs(v)*dragK+v*bp.linDrag)*dt;v=max(v,-bp.revThrust);lat*=exp(-bp.latDamp*trimMul*dt);
   if(tsuOn){
    const dsT=S.x*tw.x+S.z*tw.y-tw.z;
    if(abs(dsT)<24){
-    const pushK=exp(-(dsT*dsT)/320)*tw.w*dt;
+    const pushK=exp(-(dsT*dsT)/320)*tw.w*dt/Math.sqrt(max(.45,bp.mass));
     v+=(tw.x*fx+tw.y*fz)*pushK*.75;
     lat+=(tw.x*fz-tw.y*fx)*pushK*.75;
     if(dsT>-6&&dsT<14&&random()<.45)spray(S.x+random()*3-1.5,wy+.4,S.z+random()*3-1.5,tw.x*4,2+random()*3,tw.y*4,.45,.16);
    }
   }
-  S.h+=st*dt*1.25*trimMul*clamp(v/9,-1,1)*(1-min(.35,abs(v)/120));
-  const tp=slope+clamp(v/35,0,1)*.07,tr=hitRamp?0:atan((hl-hr)/2.2)*.8-st*clamp(v/30,-1,1)*.32;
-  const pK=landDelay>0?14:36,pD=landDelay>0?4.8:7.4;
-  S.pv+=((tp-S.p)*pK-S.pv*pD+(dBow-dStern)*(tsuOn?8:14))*dt;
-  S.rv+=((tr-S.r)*30-S.rv*6.6+(dPort-dStbd)*(tsuOn?7:12))*dt;
- }else{v*=exp(-.055*dt);S.pv+=(-th*3.0-.16)*dt;S.pv*=exp(-1.5*dt);S.rv-=S.r*4*dt;S.rv*=exp(-2*dt);S.h+=st*dt*.3;}
- S.p=clamp(S.p+S.pv*dt,tsuOn?-.85:-.72,tsuOn?.85:.72);S.r=clamp(S.r+S.rv*dt,-.72,.72);
+  S.h+=st*dt*bp.turnRate*trimMul*clamp(v/9,-1,1)*(1-min(bp.speedTurnLoss,abs(v)/120));
+  const tp=slope+clamp(v/35,0,1)*.07,tr=hitRamp?0:atan((hl-hr)/(hB*2))*.8-st*clamp(v/30,-1,1)*bp.bankK;
+  const pK=landDelay>0?bp.pitchK*.4:bp.pitchK,pD=landDelay>0?bp.pitchDamp*.65:bp.pitchDamp;
+  S.pv+=((tp-S.p)*pK-S.pv*pD+(dBow-dStern)*(tsuOn?8:14)/max(.6,bp.mass))*dt;
+  S.rv+=((tr-S.r)*bp.rollK-S.rv*bp.rollDamp+(dPort-dStbd)*(tsuOn?7:12)/max(.6,bp.mass))*dt;
+ }else{v*=exp(-.055*dt);S.pv+=(-th*bp.airPitchRate-.16)*dt;S.pv*=exp(-1.5*dt);S.rv-=S.r*4*dt;S.rv*=exp(-2*dt);S.h+=st*dt*bp.airTurnRate;}
+ S.p=clamp(S.p+S.pv*dt,tsuOn?-.85:-.72,tsuOn?.85:.72);S.r=clamp(S.r+S.rv*dt,-.78,.78);
  if(!Number.isFinite(v))v=0;if(!Number.isFinite(lat))lat=0;
  if(!Number.isFinite(S.y))S.y=wy;if(!Number.isFinite(S.vy))S.vy=0;if(!Number.isFinite(S.p))S.p=0;if(!Number.isFinite(S.r))S.r=0;
  S.vx=v*fx+lat*fz;S.vz=v*fz-lat*fx;S.x+=S.vx*dt;S.z+=S.vz*dt;spd=v;
@@ -5304,8 +5402,7 @@ function step(dt){
   const dx=S.x-o.x,dz=S.z-o.z,d=hypot(dx,dz),er=edge(o,atan2(dz,dx)),sh=d-er,key=ikey(o),prevSh=prevShMap.has(key)?prevShMap.get(key):99;
   prevShMap.set(key,sh);
   if(MP.on){
-   /* Race mode: hard offshore exclusion barrier — boats deflect cleanly along the shoreline (zero crashing/beaching/landing!) */
-   const RACE_PAD=9.5;
+   const RACE_PAD=9.5+max(0,hB-1.1);
    if(sh<RACE_PAD){
     const nx=dx/max(d,.01),nz=dz/max(d,.01),radVel=S.vx*nx+S.vz*nz;
     S.x=o.x+nx*(er+RACE_PAD);S.z=o.z+nz*(er+RACE_PAD);
@@ -5325,25 +5422,21 @@ function step(dt){
    continue;
   }
   if(d<o.r*1.25+70&&!found.has(key)){found.add(key);cash+=250;save();toast(`Discovered ${o.name} · +$250`);chime();}
-  if(sh<5.5){
+  if(sh<5.5+bp.draft){
    const nx=dx/max(d,.01),nz=dz/max(d,.01),radVel=S.vx*nx+S.vz*nz;
-   /* sand grounding: ride up and slide; only a very fast landing scuffs the hull */
    if(sh<.6&&prevSh>=.6&&radVel<-8&&S.y<ground(o,S.x,S.z)+1.4){
     shake=min(.6,-radVel*.02);thud(min(1,-radVel/30));
     if(radVel>=-24)toast('Ran aground · sliding up the sand');
     else if(damageHull(min(8,-radVel-24),'Hard grounding')){crashEject(o,fx,fz,-radVel);return;}}
-   if(sh<1.5&&S.y<ground(o,S.x,S.z)+1.4){
+   if(sh<bp.beachCut&&S.y<ground(o,S.x,S.z)+1.4){
     anyBeached=true;beachIsle=o;
-    const gC=ground(o,S.x,S.z),gB=ground(o,S.x+fx*2.4,S.z+fz*2.4),gS=ground(o,S.x-fx*2.4,S.z-fz*2.4);
-    S.y=max(S.y,max(gC,(gB+gS)*.5)+.14);
-    const bSlp=atan((gB-gS)/4.8);S.p+=(bSlp-S.p)*min(1,dt*8);S.pv*=exp(-6*dt);
-    /* real wet/dry sand friction + hull scrape + dust kick */
-    const sp=hypot(S.vx,S.vz),sDrag=sh<.6&&sp>4?max(0,sp-((ground(o,S.x,S.z)<.45?10:18)+max(0,10-sp))*dt)/sp:exp(-(sh<-.5?4.6:2.2)*dt);S.vx*=sDrag;S.vz*=sDrag;if(S.vy<0)S.vy=0;
+    const gC=ground(o,S.x,S.z),gB=ground(o,S.x+fx*hL,S.z+fz*hL),gS=ground(o,S.x-fx*hL,S.z-fz*hL);
+    S.y=max(S.y,max(gC,(gB+gS)*.5)+bp.groundClear);
+    const bSlp=atan((gB-gS)/(hL*2));S.p+=(bSlp-S.p)*min(1,dt*8);S.pv*=exp(-6*dt);
+    const sp=hypot(S.vx,S.vz),sDrag=sh<.6&&sp>4?max(0,sp-(((ground(o,S.x,S.z)<.45?10:18)*bp.sandDragMul)+max(0,10-sp))*dt)/sp:exp(-(sh<-.5?4.6*bp.sandDragMul:2.2*bp.sandDragMul)*dt);S.vx*=sDrag;S.vz*=sDrag;if(S.vy<0)S.vy=0;
     if(abs(v)>1.2){scrape();}
-    /* too far up dry sand: outboards can't push it off — step out & pull with rope! */
-    if(sh<-1.5&&th!==0&&beachToastCool<=0){beachToastCool=4.5;toast('Beached on dry sand! [E] Step ashore & pull with rope');}}
+    if(sh<bp.dryStuckCut&&th!==0&&beachToastCool<=0){beachToastCool=4.5;toast('Beached on dry sand! [E] Step ashore & pull with rope');}}
    else if(sh<5&&abs(v)>3)scrape();
-   /* solid rocks & buildings: damage depends on how hard you hit */
    const hit=hitSolid(o);
    if(hit>2&&hitCool<=0){
     hitCool=.6;shake=max(shake,min(1,hit*.04));thud(min(1,hit/22));scrape();
@@ -5354,22 +5447,22 @@ function step(dt){
    if(ground(o,S.x,S.z)>2.4){S.x+=nx*1.2;S.z+=nz*1.2;S.vx*=-.25;S.vz*=-.25;if(radVel<-3){shake=min(1,-radVel*.04);thud(-radVel/22);}}}}
  beached=anyBeached;
  wildlifeMgr.resolveSkiffBoatHit(S,wave,spray,thud,scrape);
- if(hypot(S.x-bea.position.x,S.z-bea.position.z)<(MP.on?16:7))reach();
+ if(hypot(S.x-bea.position.x,S.z-bea.position.z)<(MP.on?16:7+max(0,hB-1.1)))reach();
  const a=abs(v);
  if(!flying&&!onRamp&&a>5)for(let i=0;i<a*(boostOn?.5:.34);i++){const s=random()<.5?1:-1,o=2+random()*a*.12;
-  spray(S.x-fx*4.2+random()*.6-.3,wy+.06,S.z-fz*4.2+random()*.6-.3,S.vx*.38+random()*2-1,.8+random()*a*(boostOn?.13:.09),S.vz*.38+random()*2-1,.4+random()*.45,.09+random()*(boostOn?.2:.15));
-  spray(S.x+fx*.6+fz*s*1.15,wy+.15,S.z+fz*.6-fx*s*1.15,S.vx*.45+fz*s*o,.4+random()*a*.06,S.vz*.45-fx*s*o,.22+random()*.3,.06+random()*.1);}
+  spray(S.x-fx*bp.wakeOff+random()*.6-.3,wy+.06,S.z-fz*bp.wakeOff+random()*.6-.3,S.vx*.38+random()*2-1,.8+random()*a*(boostOn?.13:.09),S.vz*.38+random()*2-1,.4+random()*.45,.09+random()*(boostOn?.2:.15));
+  spray(S.x+fx*(hL*.25)+fz*s*bp.wakeW,wy+.15,S.z+fz*(hL*.25)-fx*s*bp.wakeW,S.vx*.45+fz*s*o,.4+random()*a*.06,S.vz*.45-fx*s*o,.22+random()*.3,.06+random()*.1);}
  if(scrapeCool>0)scrapeCool-=dt;
  if((gullT-=dt)<=0){gullT=13+random()*14;if(near[0]&&hypot(near[0].x-S.x,near[0].z-S.z)<320)gullCry();}
- if(AC){const n=AC.currentTime,gas=th>0||boostOn,rpm=.1+a/45+(gas?.18:0)+(boostOn?.28:0)+(flying&&gas?.3:0);
-  o1.frequency.setTargetAtTime(36+rpm*90,n,.08);o2.frequency.setTargetAtTime(18.2+rpm*45,n,.08);ef.frequency.setTargetAtTime(180+rpm*800,n,.1);eg.gain.setTargetAtTime(.06+.09*min(1,rpm),n,.1);
+ if(AC){const n=AC.currentTime,gas=th>0||boostOn,rpm=.1+a/45+(gas?.18:0)+(boostOn?.28:0)+(flying&&gas?.3:0),hz=bp.engineHz||1;
+  o1.frequency.setTargetAtTime((36+rpm*90)*hz,n,.08);o2.frequency.setTargetAtTime((18.2+rpm*45)*hz,n,.08);ef.frequency.setTargetAtTime(180+rpm*800*hz,n,.1);eg.gain.setTargetAtTime(.06+.09*min(1,rpm),n,.1);
   wg.gain.setTargetAtTime(flying?.03:.1+min(.4,a/70),n,.1);wf.frequency.setTargetAtTime(450+a*55,n,.1);
   wng.gain.setTargetAtTime(.025+min(.075,a/260),n,.2);wnf.frequency.setTargetAtTime(280+sin(time*.35)*70+a*9,n,.2);
   bg.gain.setTargetAtTime(boostF*.13,n,.08);bf.frequency.setTargetAtTime(750+boostF*650+a*18,n,.08);}
- const steerT=-st*.4;motUnits.forEach(u=>u.rotation.y+=(steerT-u.rotation.y)*min(1,dt*8));
- wheel.rotation.z+=(st*1.15-wheel.rotation.z)*min(1,dt*8);
- throt.rotation.x+=((boostOn?.62:th>0?.38:th<0?-.32:0)-throt.rotation.x)*min(1,dt*9);
- const pSpin=dt*(6+a*3+(boostOn?22:0)+(cavT>0?28:0));props[0].rotation.z+=pSpin;props[1].rotation.z-=pSpin;
+ const steerT=-st*.4;activeMotUnits.forEach(u=>u.rotation.y+=(steerT-u.rotation.y)*min(1,dt*8));
+ if(activeWheel){if(bp.id==='jetski')activeWheel.rotation.y+=(-st*.38-activeWheel.rotation.y)*min(1,dt*9);else activeWheel.rotation.z+=(st*1.15-activeWheel.rotation.z)*min(1,dt*8);}
+ if(activeThrot)activeThrot.rotation.x+=((boostOn?.62:th>0?.38:th<0?-.32:0)-activeThrot.rotation.x)*min(1,dt*9);
+ const pSpin=dt*(6+a*3+(boostOn?22:0)+(cavT>0?28:0));activeProps.forEach((pr,i)=>{pr.rotation.z+=(i%2?-pSpin:pSpin);});
 }
 
 /* GTA IV / RAGE post-processing pipeline + Dynamic Resolution Scaler (DRS) */
@@ -5512,6 +5605,7 @@ function act(c){if(c==='KeyE'){if(shopOpen)closeShop();else triggerPrompt();retu
  if(c==='KeyQ'&&onFoot&&!shopOpen){if(rest.state!=='none')exitRest();else summonBoat();return;}
  if((c==='ShiftLeft'||c==='ShiftRight')&&onFoot&&!shopOpen&&rest.state!=='none'){callPartnerToRest();return;}
  if((c==='ShiftLeft'||c==='ShiftRight')&&onFoot&&!shopOpen&&footIsle&&crashFallT<=0&&(ropeTied||hypot(footPos.x-S.x,footPos.z-S.z)<20)&&shoreOf(footIsle,S.x,S.z)<2.2){deployHelper();return;}
+ if(c==='KeyY'&&!shopOpen){openBoatyardQuick();return;}
  if(c==='KeyR')setRadio(radIdx+1);
  if(c==='KeyV')cycleWavePreset();
  if(c==='KeyT'){setTime((todMode+1)%4);save();toast(['Day','Sunset','Night','Auto cycle'][todMode]);}
@@ -5547,6 +5641,8 @@ $('glb_in').onchange=e=>{const f=e.target.files&&e.target.files[0];if(f)loadGLBF
 addEventListener('dragover',e=>{if(e.dataTransfer&&[...e.dataTransfer.types].includes('Files'))e.preventDefault();});
 addEventListener('drop',e=>{const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];if(!f||!/\.(glb|gltf)$/i.test(f.name))return;e.preventDefault();const idx=/pass|guest|copil|crew2/i.test(f.name)?1:/capt|driv|pilot/i.test(f.name)?0:(men[0].isGLB&&!men[1].isGLB?1:0);loadGLBFile(f,idx);});
 $('bt_r').onclick=e=>{e.currentTarget.blur();start();toggleRadioUI();};
+function openBoatyardQuick(){if(typeof MP!=='undefined'&&MP.on){toast('Switch boats between races!');return;}if(shopOpen&&shopOpen.type==='shop'){closeShop();return;}openShop({type:'shop',name:'Harbor Boatyard',sub:'Fleet · Skins · Upgrades'});}
+if($('bt_f'))$('bt_f').onclick=e=>{e.currentTarget.blur();start();openBoatyardQuick();};
 $('bt_w').onclick=e=>{e.currentTarget.blur();start();toggleWaveUI();};
 $('wp_sl').oninput=e=>{setWaveStr(+e.target.value/100,true);};
 $('wp_sl').onchange=()=>{save();toast(`Waves: ${waveLabel(waveStr)} (${round(waveStr*100)}%)`);};
@@ -5923,9 +6019,8 @@ function course(code,level=1,seq=0,mode='sprint'){
  const spK=mode==='beacon'?1.22:1.0;
  for(let n=0;n<count;n++)for(let i=0;i<60;i++){const a=h+(r()-.5)*(i<30?turnK:4),d=(lv.dMin+r()*(lv.dMax-lv.dMin))*spK,nx=x+sin(a)*d,nz=z+cos(a)*d;if(clear(nx,nz)||i===59){x=nx;z=nz;h=a;g.push([x,z]);break;}}
  return g;}
-/* Clean lightweight boat shell template captured BEFORE async GLB crew loads — strip dummy procMen crew! */
-const ghost=boat.clone();ghost.visible=false;
-ghost.children.filter(c=>c.userData&&c.userData._isProcCrew).forEach(c=>ghost.remove(c));
+/* Clean lightweight OW·01 shell template captured BEFORE async GLB crew loads! */
+const ghost=ow01Hull.clone();ghost.visible=false;
 scene.add(ghost);
 const _rPaintCache=new Map();
 const _rSkinM=PM('#d9ad87',.72,0),_rHatM=M('#2d2520',.82,0),_rPantM=M('#2c323b',.88,0),_rDarkM=M('#1d2024',.6,.35);
@@ -6025,14 +6120,25 @@ function upgradeRemoteRigToGLB(rig){
  if(rig.fallbackG){rig.cap.remove(rig.fallbackG);rig.fallbackG.traverse(o=>{if(o.isMesh&&o.geometry)o.geometry.dispose();});rig.fallbackG=null;}
  rig.glb=model;rig.glbHolder=glbHolder;rig.boneWrap=boneWrap;rig.mixer=mixer;rig.acts=acts;rig.bikeRig=bikeRig;rig.ownedMats=ownedMats;
  rig.wIdle=1;rig.wWalk=0;rig.wRun=0;rig.wheelRot=0;rig.isGLB=true;}
-function createRemoteRig(name,colorIdx){
+function createRemoteRig(name,colorIdx,boatId='ow01',skinId='white'){
  const colHex=PEER_COLORS[clamp(colorIdx|0,0,PEER_COLORS.length-1)];
- const paintM=getRemotePaint(colHex);
- const bt=ghost.clone();bt.visible=false;
- bt.traverse(o=>{if(o.isMesh){if(o.material===white)o.material=paintM;o.castShadow=false;o.receiveShadow=false;}});
+ const rDef=getBoatDef(boatId),rSkin=getSkinDef(skinId);
+ const rWhite=white.clone(),rNavy=navy.clone(),rAccent=accentPaint.clone();
+ applySkinToMaterialSet(rSkin,{primary:rWhite,secondary:rNavy,accent:rAccent},lin);
+ /* Default white skin tints lightly to peer accent color if uncustomized so rivals stay easy to spot! */
+ if(rSkin.id==='white'&&colorIdx>0)rWhite.color.copy(lin(colHex));
+ let bt;
+ if(rDef.id==='ow01'){
+  bt=ghost.clone();bt.visible=false;
+  bt.traverse(o=>{if(o.isMesh){if(o.material===white)o.material=rWhite;else if(o.material===navy)o.material=rNavy;else if(o.material===accentPaint)o.material=rAccent;o.castShadow=false;o.receiveShadow=false;}});
+ }else{
+  bt=getBoatVariantEntry(rDef,{white:rWhite,navy:rNavy,accentPaint:rAccent}).group;
+  bt.visible=false;bt.traverse(o=>{if(o.isMesh){o.castShadow=false;o.receiveShadow=false;}});
+ }
  scene.add(bt);
  const cap=new T.Group();cap.rotation.order='YXZ';cap.visible=false;
  /* Temporary loading silhouette used only during the brief window before readyplayer.me.glb finishes loading */
+ const paintM=getRemotePaint(colHex);
  const fallbackG=new T.Group();
  const torso=new T.Mesh(new T.BoxGeometry(.40,.54,.24),paintM);torso.position.y=1.14;
  const head=new T.Mesh(new T.SphereGeometry(.14,10,8),_rSkinM);head.position.y=1.56;
@@ -6047,7 +6153,7 @@ function createRemoteRig(name,colorIdx){
  scene.add(cap);
  const tag=makeNameSprite(name,colHex);tag.visible=false;scene.add(tag);
  const drinkAnchor=new T.Group();drinkAnchor.visible=false;scene.add(drinkAnchor);
- const rig={boat:bt,cap,fallbackG,armL,armR,legL,legR,glb:null,mixer:null,acts:null,bikeRig:null,ownedMats:null,isGLB:false,wIdle:1,wWalk:0,wRun:0,wheelRot:0,crankAng:0,bPitch:0,trkInit:false,rTrkX:0,rTrkZ:0,fTrkX:0,fTrkZ:0,fpInit:false,fpX:0,fpZ:0,fpSide:1,bTrkInit:false,bTrkX:0,bTrkZ:0,bOffSandT:0,drinkAnchor,drinkId:0,sipAnim:0,tag,colorIdx,colHex,phase:0,name,bumpCd:0};
+ const rig={boat:bt,boatId:rDef.id,boatDef:rDef,skinId:rSkin.id,rWhite,rNavy,rAccent,cap,fallbackG,armL,armR,legL,legR,glb:null,mixer:null,acts:null,bikeRig:null,ownedMats:null,isGLB:false,wIdle:1,wWalk:0,wRun:0,wheelRot:0,crankAng:0,bPitch:0,trkInit:false,rTrkX:0,rTrkZ:0,fTrkX:0,fTrkZ:0,fpInit:false,fpX:0,fpZ:0,fpSide:1,bTrkInit:false,bTrkX:0,bTrkZ:0,bOffSandT:0,drinkAnchor,drinkId:0,sipAnim:0,tag,colorIdx,colHex,phase:0,name,bumpCd:0};
  if(remoteCapTpl)upgradeRemoteRigToGLB(rig);
  return rig;}
 function disposeRemoteRig(rig){
@@ -6055,6 +6161,7 @@ function disposeRemoteRig(rig){
  if(rig.mixer){rig.mixer.stopAllAction();if(rig.glb)rig.mixer.uncacheRoot(rig.glb);rig.mixer=null;}
  if(rig.drinkAnchor){rig.drinkAnchor.clear();scene.remove(rig.drinkAnchor);}
  scene.remove(rig.boat);scene.remove(rig.cap);scene.remove(rig.tag);
+ if(rig.rWhite)rig.rWhite.dispose();if(rig.rNavy)rig.rNavy.dispose();if(rig.rAccent)rig.rAccent.dispose();
  if(rig.fallbackG)rig.fallbackG.traverse(o=>{if(o.isMesh&&o.geometry)o.geometry.dispose();});
  /* Dispose only cloned peer suit materials — never shared readyplayer.me.glb buffers/textures! */
  if(rig.ownedMats)for(const m of rig.ownedMats)m.dispose();
@@ -6334,18 +6441,24 @@ function netTick(dt){
   if(!p.validOut)continue;
   const q=p.out;
   let rig=remoteRigs.get(id);
-  if(!rig||rig.colorIdx!==q.colorIdx||rig.name!==p.name){
+  const pBoatId=p.boatId||'ow01',pSkinId=p.skinId||'white';
+  if(!rig||rig.colorIdx!==q.colorIdx||rig.name!==p.name||rig.boatId!==pBoatId){
    if(rig)disposeRemoteRig(rig);
-   rig=createRemoteRig(p.name,q.colorIdx);remoteRigs.set(id,rig);
+   rig=createRemoteRig(p.name,q.colorIdx,pBoatId,pSkinId);remoteRigs.set(id,rig);
+  }else if(rig.skinId!==pSkinId){
+   const rSk=getSkinDef(pSkinId);rig.skinId=rSk.id;
+   applySkinToMaterialSet(rSk,{primary:rig.rWhite,secondary:rig.rNavy,accent:rig.rAccent},lin);
+   if(rSk.id==='white'&&q.colorIdx>0)rig.rWhite.color.copy(lin(rig.colHex));
   }
+  const rDef=rig.boatDef||BOAT_DEFS[0];
   const bt=rig.boat,g=bt.position,h=q.bh,fx=sin(h),fz=cos(h);
   const w=wave(q.bx,q.bz),at=(a,b)=>wave(q.bx+fx*a+fz*b,q.bz+fz*a-fx*b);
   g.set(q.bx,w+q.bAlt+.22,q.bz);
-  bt.rotation.set(-(q.bAlt>.3?q.bp:atan((at(2.4,0)-at(-2.4,0))/4.8)+.03),h,atan((at(0,1.1)-at(0,-1.1))/2.2)*.8);
+  bt.rotation.set(-(q.bAlt>.3?q.bp:atan((at(rDef.halfLen,0)-at(-rDef.halfLen,0))/(rDef.halfLen*2))+.03),h,atan((at(0,rDef.halfBeam)-at(0,-rDef.halfBeam))/(rDef.halfBeam*2))*.8);
   bt.visible=true;
   const dBoat=hypot(q.bx-refX,q.bz-refZ),bSpd=hypot(q.bvx,q.bvz);
-  if(dBoat<160&&bSpd>5)for(let i=0;i<3;i++)spray(q.bx-fx*3.5+random()-.5,w+.1,q.bz-fz*3.5+random()-.5,q.bvx*.4+random()*2-1,1+random()*2.6,q.bvz*.4+random()*2-1,.35+random()*.35,.1+random()*.15);
-  /* Remote friend boat sand furrow & berm spray (exact same boatScars + swash erosion as local boat!) */
+  if(dBoat<160&&bSpd>5)for(let i=0;i<3;i++)spray(q.bx-fx*(rDef.wakeOff*.86)+random()-.5,w+.1,q.bz-fz*(rDef.wakeOff*.86)+random()-.5,q.bvx*.4+random()*2-1,1+random()*2.6,q.bvz*.4+random()*2-1,.35+random()*.35,.1+random()*.15);
+  /* Remote friend boat sand furrow & berm spray (scaled per vessel width/length!) */
   const rsb=dBoat<60?sandAt(q.bx,q.bz):null,rbOn=!!rsb&&q.bAlt<1.2;
   if(!rbOn){rig.bOffSandT+=dt;if(rig.bOffSandT>.35)rig.bTrkInit=false;}
   else{
@@ -6357,16 +6470,16 @@ function netTick(dt){
     else if(dB>=.28){
      const nB=Math.ceil(dB/.28),wetB=rsb.y<.45;
      const impB=clamp(Math.sqrt(max(0,bSpd-.05)/14),.16,1);
-     const depB=(wetB?.088:.106)*(.26+.74*impB),hwB=1.05+.27*impB,bmB=.48+.64*impB;
+     const depB=(wetB?.088:.106)*(.26+.74*impB),hwB=rDef.scarHW+.27*impB,bmB=.48+.64*impB;
      for(let k=1;k<=nB;k++){
       const px=rig.bTrkX+(q.bx-rig.bTrkX)*k/nB,pz=rig.bTrkZ+(q.bz-rig.bTrkZ)*k/nB;
-      press(px,pz,q.bh,hwB,.74,depB,true,false,bmB);
+      press(px,pz,q.bh,hwB,rDef.scarHL,depB,true,false,bmB);
       const sc={x:px,z:pz,h:q.bh,d:depB,hw:hwB,bm:bmB,wash:0};
       if(boatScars.length<MAX_SCARS)boatScars.push(sc);
       else{boatScars[scarPtr]=sc;scarPtr=(scarPtr+1)%MAX_SCARS;}
      }
      for(let gg=0;gg<min(16,max(3,round(dB*(10+20*impB))));gg++){
-      const sdG=(gg%2?1:-1)*(1.02+random()*.38),alongG=(random()-.5)*1.4;
+      const sdG=(gg%2?1:-1)*(rDef.scarHW+random()*.38),alongG=(random()-.5)*1.4;
       const gx=q.bx+fx*alongG+fz*sdG,gz=q.bz+fz*alongG-fx*sdG,gy=sandSurfaceY(rsb.o,gx,gz);
       sandGrain(gx,gy+.025,gz,fz*(sdG>0?1:-1)*(.28+.65*impB)+fx*(random()-.5)*.4,.24+.55*impB,-fx*(sdG>0?1:-1)*(.28+.65*impB)+fz*(random()-.5)*.4,gy-.01,.018+random()*.016);
      }
@@ -6374,16 +6487,17 @@ function netTick(dt){
     }
    }
   }
-  /* Real 3-disc hull capsule boat-to-boat physics: bow/broadside/stern deflection, momentum exchange, roll, spray & synced remote bump! */
+  /* Real 3-disc hull capsule boat-to-boat physics scaled by both vessels' dimensions! */
   if(rig.bumpCd>0)rig.bumpCd=max(0,rig.bumpCd-dt);
-  if(!MP.hold&&!beached&&!ropeTied&&hypot(S.x-q.bx,S.z-q.bz)<7.8){
-   const fA=sin(S.h),gA=cos(S.h),offs=[-2.05,0,2.05];
+  const pairMinD=(curBoat.capMinD+rDef.capMinD)*.5,pairRange=max(curBoat.len,rDef.len)*1.25;
+  if(!MP.hold&&!beached&&!ropeTied&&hypot(S.x-q.bx,S.z-q.bz)<pairRange){
+   const fA=sin(S.h),gA=cos(S.h),offsA=curBoat.capDiscs,offsB=rDef.capDiscs;
    let bestPen=0,bnx=0,bnz=0,bcx=0,bcz=0,armX=0,armZ=0;
    for(let a=0;a<3;a++){
-    const ax=S.x+fA*offs[a],az=S.z+gA*offs[a];
+    const ax=S.x+fA*offsA[a],az=S.z+gA*offsA[a];
     for(let b=0;b<3;b++){
-     const bx=q.bx+fx*offs[b],bz=q.bz+fz*offs[b];
-     const dx=ax-bx,dz=az-bz,d=hypot(dx,dz),minD=2.36;
+     const bx=q.bx+fx*offsB[b],bz=q.bz+fz*offsB[b];
+     const dx=ax-bx,dz=az-bz,d=hypot(dx,dz),minD=pairMinD;
      if(d<minD&&d>1e-4){
       const pen=minD-d;
       if(pen>bestPen){bestPen=pen;bnx=dx/d;bnz=dz/d;bcx=(ax+bx)*.5;bcz=(az+bz)*.5;armX=ax-S.x;armZ=az-S.z;}
@@ -6391,20 +6505,21 @@ function netTick(dt){
     }
    }
    if(bestPen>0){
-    const sep=onFoot?bestPen:bestPen*.58;
+    const massRatio=rDef.mass/(curBoat.mass+rDef.mass);
+    const sep=onFoot?bestPen:bestPen*clamp(massRatio*1.15,.22,.88);
     S.x+=bnx*sep;S.z+=bnz*sep;
     const relVn=(S.vx-q.bvx)*bnx+(S.vz-q.bvz)*bnz;
     if(relVn<0){
-     const j=-1.42*relVn*.5;
+     const j=-1.42*relVn*massRatio;
      const ix=bnx*j,iz=bnz*j;
      S.vx+=ix;S.vz+=iz;
      const imp=-relVn;
-     const torque=clamp((armZ*bnx-armX*bnz)*.012*min(imp,12),-.18,.18);
-     const rollSide=(bnx*gA-bnz*fA)*min(.85,imp*.07);
+     const torque=clamp((armZ*bnx-armX*bnz)*.012*min(imp,12)/max(.6,curBoat.mass),-.18,.18);
+     const rollSide=(bnx*gA-bnz*fA)*min(.85,imp*.07/max(.6,curBoat.mass));
      S.h+=torque;S.rv+=rollSide;
      if(rig.bumpCd<=0){
       rig.bumpCd=.18;
-      mpNet.sendBump(id,-ix,-iz,-torque,-rollSide,imp);
+      mpNet.sendBump(id,-ix*(curBoat.mass/max(.4,rDef.mass)),-iz*(curBoat.mass/max(.4,rDef.mass)),-torque,-rollSide,imp);
       if(!onFoot)shake=max(shake,min(.85,imp*.045));
       if(imp>2.5)thud(min(.85,imp/18));else if(imp>.8)scrape();
       const wyC=wave(bcx,bcz);
@@ -6433,7 +6548,8 @@ function netTick(dt){
    rig.sipAnim=0;rig.trkInit=false;rig.fpInit=false;
    rig.cap.position.copy(rig.boat.position);
    rig.cap.quaternion.copy(rig.boat.quaternion);
-   rig.glbHolder.position.set(-.46,0,0);
+   const rSeat=(rDef.crew&&rDef.crew[0])||{x:-.46,y:0,z:0};
+   rig.glbHolder.position.set(rSeat.x,rSeat.y,rSeat.z);
    rig.glb.position.copy(men[0].seatedRawPos);
    rig.glb.rotation.set(0,0,0);
    bw.standBones.forEach((bn,i)=>bn.quaternion.copy(men[0].seatedQuats[i]));
@@ -7185,18 +7301,18 @@ function stepSand(dt){
    /* Sand gouge depth, width & berm height scale smoothly with boat impact speed! */
    const impactF=clamp(Math.sqrt(max(0,sp-.05)/14),.16,1);
    const dep=(wetS?.088:.106)*(.26+.74*impactF);
-   const hw=1.05+.27*impactF;
+   const hw=curBoat.scarHW+.27*impactF;
    const bm=.48+.64*impactF;
    for(let k=1;k<=n;k++){
     const px=trkX+(S.x-trkX)*k/n,pz=trkZ+(S.z-trkZ)*k/n;
-    press(px,pz,S.h,hw,.74,dep,true,false,bm);
+    press(px,pz,S.h,hw,curBoat.scarHL,dep,true,false,bm);
     const sc={x:px,z:pz,h:S.h,d:dep,hw,bm,wash:0};
     if(boatScars.length<MAX_SCARS)boatScars.push(sc);
     else{boatScars[scarPtr]=sc;scarPtr=(scarPtr+1)%MAX_SCARS;}
    }
    /* Spill fine 3D glittering sand grains outward along the pushed-up berms even during slow manual pushes! */
    for(let g=0;g<min(28,max(4,round(d*(16+36*impactF))));g++){
-    const sdG=(g%2?1:-1)*(1.02+random()*.38),alongG=(random()-.5)*1.4;
+    const sdG=(g%2?1:-1)*(curBoat.scarHW+random()*.38),alongG=(random()-.5)*1.4;
     const gx=S.x+fx*alongG+fz*sdG,gz=S.z+fz*alongG-fx*sdG,gy=sandSurfaceY(s.o,gx,gz);
     sandGrain(gx,gy+.025,gz,fz*(sdG>.0?1:-1)*(.28+.75*impactF+random()*.4)+fx*(random()-.5)*.45,.24+.65*impactF+random()*.3,-fx*(sdG>.0?1:-1)*(.28+.75*impactF+random()*.4)+fz*(random()-.5)*.45,gy-.01,.018+random()*.018);
    }
@@ -7295,10 +7411,10 @@ function loop(now){
  const dt=rawDt;netTick(dt);
  const fx=sin(S.h),fz=cos(S.h);
  const valetDriving=!!(boatAuto&&boatAuto.phase==='drive');
- if(onFoot){const vRev=valetDriving&&boatAuto.revT>0;if(!beached){S.y=S.pw=wave(S.x,S.z);S.p=valetDriving?(vRev?-.025:.055):sin(time*1.3)*.015;}else{S.pw=wave(S.x,S.z);}S.r=(valetDriving?sin(time*2)*.04-boatAuto.steer*(vRev?.06:.12):boatDamaged?.16+cos(time*1.1)*.01:beached?cos(time*1.4)*.012:cos(time*1.1)*.02)+pullRock+(boatAuto&&boatAuto.seatRoll?boatAuto.seatRoll:0);if(valetDriving){const vp=dt*(vRev?-16:28);props[0].rotation.z+=vp;props[1].rotation.z-=vp;}}
+ if(onFoot){const vRev=valetDriving&&boatAuto.revT>0;if(!beached){S.y=S.pw=wave(S.x,S.z);S.p=valetDriving?(vRev?-.025:.055):sin(time*1.3)*.015;}else{S.pw=wave(S.x,S.z);}S.r=(valetDriving?sin(time*2)*.04-boatAuto.steer*(vRev?.06:.12):boatDamaged?.16+cos(time*1.1)*.01:beached?cos(time*1.4)*.012:cos(time*1.1)*.02)+pullRock+(boatAuto&&boatAuto.seatRoll?boatAuto.seatRoll:0);if(valetDriving){const vp=dt*(vRev?-16:28);activeProps.forEach((pr,i)=>{pr.rotation.z+=(i%2?-vp:vp);});}}
  /* hydraulic kick-up of twin outboards (+X = tilt lower unit UP & AFT out of sand!) + coolant steam & exhaust wisps */
- mot.rotation.x+=((boatDamaged?.66:0)-mot.rotation.x)*min(1,dt*5);
- if(boatDamaged&&random()<.55){const wp=V3(random()*.5-.25,1.05,-3.1).applyMatrix4(boat.matrixWorld);
+ if(activeMot)activeMot.rotation.x+=((boatDamaged?.66:0)-activeMot.rotation.x)*min(1,dt*5);
+ if(boatDamaged&&random()<.55){const wp=V3(random()*.5-.25,1.05,curBoat.motorPos[2]).applyMatrix4(boat.matrixWorld);
   const steam=random()<.5;emitFx(wp.x,wp.y,wp.z,random()*.7-.35,1.3+random()*1.4,random()*.7-.35,1.6+random()*1.2,.38+random()*.32,steam?.78:.28,steam?.78:.26,steam?.78:.24,-.28);}
  /* live plowed sand berm hugging the bow when grounded on beach */
  stepSand(dt);
@@ -7307,7 +7423,7 @@ function loop(now){
  if(crashFx>0){crashFx=max(0,crashFx-dt*1.8);if($('crashfx'))$('crashfx').style.opacity=crashFx.toFixed(2);}
  boat.position.set(S.x,S.y+.22,S.z);boat.rotation.set(-S.p,S.h,S.r+sandList+windHeel);boat.updateMatrixWorld();U.boatInv.value.copy(boat.matrixWorld).invert();U.bspeed.value=(onFoot&&!valetDriving)||S.air>.2||onRamp?0:abs(spd)+(cavT>0?12:0);U.boostF.value=(onFoot&&!valetDriving)||S.air>.2||onRamp?0:boostF+(cavT>0?.45:0);
  if(U.imp.value.w>0){U.imp.value.z+=dt;if(U.imp.value.z>3.2)U.imp.value.w=0;}
- radome.rotation.y=time*2.2;
+ if(activeRadome)activeRadome.rotation.y=time*2.2;
  const nt=U.night.value,dsk=max(0,.35-U.sun.value.y);
  if(onFoot&&bike.active&&bike.riding){
   const bfx=sin(bike.yaw),bfz=cos(bike.yaw);
@@ -7315,13 +7431,13 @@ function loop(now){
   boatLight.position.set(bike.x+bfx*1.45,bike.y+0.95,bike.z+bfz*1.45);
   boatLight.intensity=(nt*2.8+dsk*2.4)*3.6;
  }else{
-  boatLight.distance=7;
-  boatLight.position.set(0,.95,.1).applyMatrix4(boat.matrixWorld);boatLight.intensity=(nt*2.4+dsk*2.2)*3.2;
+  boatLight.distance=curBoat.id==='yacht'?11:7;
+  boatLight.position.set(...curBoat.lightPos).applyMatrix4(boat.matrixWorld);boatLight.intensity=(nt*2.4+dsk*2.2)*3.2;
  }
- deckLedM.color.copy(lin('#ffd9b0')).multiplyScalar(.5+nt*2.4+dsk*1.8);
- underGlowM.color.copy(lin('#6bd8ff')).multiplyScalar(.2+nt*2.6+dsk*1.2);
- headLedM.color.copy(lin('#fff6e0')).multiplyScalar(.6+nt*3.5+dsk*2);
- mastGlowM.color.copy(lin('#fff8e8')).multiplyScalar(1.2+nt*4+dsk*2);
+ activeDeckLedM.color.copy(lin('#ffd9b0')).multiplyScalar(.5+nt*2.4+dsk*1.8);
+ activeUnderGlowM.color.copy(lin('#6bd8ff')).multiplyScalar(.2+nt*2.6+dsk*1.2);
+ activeHeadLedM.color.copy(lin('#fff6e0')).multiplyScalar(.6+nt*3.5+dsk*2);
+ activeMastGlowM.color.copy(lin('#fff8e8')).multiplyScalar(1.2+nt*4+dsk*2);
  lhBeamM.uniforms.uOp.value=clamp(.08+U.night.value*.38+max(0,.35-U.sun.value.y)*.55,0,.48);
  winGlowM.color.copy(lin('#ffcf87')).multiplyScalar(.55+nt*2.8+dsk*2.1);
  for(const p of lighthouses)p.rotation.y=time*.75;
@@ -7528,8 +7644,8 @@ function loop(now){
   cam.fov+=(tgtFov-cam.fov)*min(1,dt*4.5);cam.updateProjectionMatrix();
   sl.position.copy(footPos).addScaledVector(U.sun.value,36);
  }else{
-  if(mode===2){cam.position.set(-.45,1.5,-.25).applyMatrix4(boat.matrixWorld);look.set(-.45+sin(helmYaw)*cos(helmPitch)*12,1.5+sin(helmPitch)*12-.5*cos(helmPitch),-.25+cos(helmYaw)*cos(helmPitch)*12).applyMatrix4(boat.matrixWorld);cam.up.set(0,1,0);}
-  else{const d=[8.4,20,0,8.2][mode]*boatZoom,hh=[3.1,8,0,2.2][mode];
+  if(mode===2){const he=curBoat.helmEye;cam.position.set(he[0],he[1],he[2]).applyMatrix4(boat.matrixWorld);look.set(he[0]+sin(helmYaw)*cos(helmPitch)*12,he[1]+sin(helmPitch)*12-.5*cos(helmPitch),he[2]+cos(helmYaw)*cos(helmPitch)*12).applyMatrix4(boat.matrixWorld);cam.up.set(0,1,0);}
+  else{const d=curBoat.camD[mode]*boatZoom,hh=curBoat.camH[mode];
    const manualCam=mode===3||orbitYaw!==0||orbitPitch!==0;
    if(manualCam){
     const a=camH+orbitYaw,el=orbitPitch||(mode===1?.34:mode===3?.25:.26);
@@ -7867,11 +7983,12 @@ function windBody(dt,moving){const k=windStr*windStr*windG;
  else{helperWalker.rotation.x=helperWalker.rotation.z=0;}
  if(moving){footPos.x+=WX*k*.45*dt;footPos.z+=WZ*k*.45*dt;walker.position.copy(footPos);}}
 function windTick(dt){const w=windStr,afloat=shore(S.x,S.z)>2;windG=1+.35*sin(time*.9)*sin(time*.37);
- windHeel=w*w*(afloat?-(WX*cos(S.h)-WZ*sin(S.h))*.11*windG+.025*sin(time*2.3):0);
+ windHeel=w*w*(afloat?-(WX*cos(S.h)-WZ*sin(S.h))*.11*windG*(curBoat.windHeelMul||1)+.025*sin(time*2.3)*(curBoat.windHeelMul||1):0);
  if(!onFoot)walker.rotation.x=walker.rotation.z=0;
  if(!paused){blown+=dt*150*w*w*windG;windSand(w);
  for(const f of flags)f.rotation.y=f.userData.r0+sin(time*(3+9*w))*.3*w;
-  if(!onFoot&&!boatAuto&&shore(S.x,S.z)>4){S.x+=WX*w*w*1.2*dt;S.z+=WZ*w*w*1.2*dt;}}
+ if(activeFlagMesh)activeFlagMesh.rotation.y=(activeFlagMesh.userData.r0||0)+sin(time*(3+9*w))*.3*w;
+  if(!onFoot&&!boatAuto&&shore(S.x,S.z)>4){const dm=curBoat.windDriftMul||1;S.x+=WX*w*w*1.2*dm*dt;S.z+=WZ*w*w*1.2*dm*dt;}}
  if(AC&&!windGain){const b=AC.createBuffer(1,AC.sampleRate*2,AC.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
   const n=AC.createBufferSource();n.buffer=b;n.loop=true;windBand=AC.createBiquadFilter();windBand.type='bandpass';windBand.Q.value=.8;windGain=AC.createGain();windGain.gain.value=0;n.connect(windBand);windBand.connect(windGain);windGain.connect(AC.destination);n.start();}
  if(windGain){const g=windG;windGain.gain.setTargetAtTime(muted||paused?0:w*w*.16*g,AC.currentTime,.2);windBand.frequency.setTargetAtTime(300+500*w*g,AC.currentTime,.3);}}
@@ -7929,7 +8046,7 @@ const nextFrame=()=>new Promise(r=>requestAnimationFrame(()=>r()));
 async function runPreloader(){
  const skipTimer=setTimeout(()=>{if(!bootReady&&$('ld_skip'))$('ld_skip').hidden=false;},5200);
  setLoadUI(8,'Initializing ocean & PBR texture bundle…');
- loadSave();setWaveStr(waveStr,true);setWind(windStr,true);setQuality(qIdx,true);
+ loadSave();switchBoat(activeBoatId,true);setWaveStr(waveStr,true);setWind(windStr,true);setQuality(qIdx,true);
  tod=todMode%3;if(todMode===3)autoT=tod;applySky(todMode===3?autoT:todMode,false);syncBar();setRadio(radIdx,true);
  S.y=S.pw=wave(0,0);
  await nextFrame();

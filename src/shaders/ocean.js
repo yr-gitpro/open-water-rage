@@ -172,7 +172,7 @@ void main(){
 export const FS = `varying vec3 vP,vN;varying vec2 vB;varying float vJ,vH,vTsu;
 uniform vec4 wk[32],imp;uniform mat4 boatInv;uniform sampler2D refl;uniform vec2 res;
 uniform float detail,bspeed,boostF,useRefl;uniform int wkCount,wrCount;
-uniform vec4 wr[16],wf[4];
+uniform vec4 wr[16],wf[4],uHullDim;
 
 vec2 dn(vec2 p){vec2 i=floor(p),f=fract(p),u=f*f*f*(f*(f*6.-15.)+10.),du=30.*f*f*(f*(f-2.)+1.);float a=h21(i),b=h21(i+vec2(1,0)),c=h21(i+vec2(0,1)),e=h21(i+1.);return du*vec2(mix(b-a,e-c,u.y),mix(c-a,e-b,u.x));}
 float vor(vec2 p){vec2 i=floor(p),f=fract(p);float m=2.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 o=vec2(x,y),q=o+.5+.42*sin(t*.7+6.28*vec2(h21(i+o),h21(i+o+7.7)))-f;m=min(m,dot(q,q));}return sqrt(m);}
@@ -201,8 +201,9 @@ vec3 fastSkyRefl(vec3 d){
 
 void main(){
  vec3 L=(boatInv*vec4(vP,1.)).xyz;
- float hw=1.12*(L.z>.2?max(0.,1.-pow((L.z-.2)/3.,2.4)):1.);
- if(L.z>-2.86&&L.z<3.1&&abs(L.x)<hw&&L.y>-.45+abs(L.x)*.32+pow(max(L.z-.8,0.)/2.5,2.)*.9&&L.y<1.4)discard;
+ float hSpan=max(.6,uHullDim.z-.2);
+ float hw=uHullDim.x*(L.z>.2?max(0.,1.-pow((L.z-.2)/hSpan,2.4)):1.);
+ if(L.z>uHullDim.y&&L.z<uHullDim.z&&abs(L.x)<hw&&L.y>uHullDim.w+abs(L.x)*.28+pow(max(L.z-uHullDim.z*.26,0.)/max(1.,uHullDim.z*.8),2.)*.9&&L.y<1.8)discard;
  vec3 V=cameraPosition-vP;float dist=length(V);V/=dist;
  vec3 si=shoreInfo(vB);float sh=si.x,er=si.y,along=si.z;
  vec3 N=normalize(vN);float J=vJ;
@@ -233,14 +234,15 @@ void main(){
 
  float n=vn(vP.xz*.6+vec2(t*.12,-t*.08))*.65+vn(vP.xz*1.4-vec2(t*.09,t*.11))*.35;
  float spk=clamp(bspeed/18.,0.,1.);
- float bdz=max(0.,abs(L.z-.05)-2.95),bdx=max(0.,abs(L.x)-hw);
+ float bdz=max(0.,abs(L.z-.05)-uHullDim.z*.95),bdx=max(0.,abs(L.x)-hw);
  float hullRing=0.,sternChurn=0.;
- if(abs(L.y)<1.2&&length(L.xz)<12.){
-  float hfade=1.-smoothstep(.45,1.15,abs(L.y));
-  float hd=length(vec2(bdx,bdz));float bow=smoothstep(-1.8,2.6,L.z);
+ if(abs(L.y)<1.4&&length(L.xz)<uHullDim.z*2.6+4.){
+  float hfade=1.-smoothstep(.45,1.25,abs(L.y));
+  float hd=length(vec2(bdx,bdz));float bow=smoothstep(-uHullDim.z*.58,uHullDim.z*.84,L.z);
   hullRing=(1.-smoothstep(0.,.45+spk*.75*bow+.25*n,hd))*(.18+.72*spk)*smoothstep(-.05,.12,hd+.05)*(.55+.6*n)*hfade;
-  float sternZ=(1.-smoothstep(-3.2,-2.5,L.z))*smoothstep(-6.2-spk*3.4-boostF*3.,-3.,L.z);
-  float sternX=1.-smoothstep(.12,.85+spk*.45+max(0.,-L.z-3.)*.14,abs(L.x));
+  float sternEdge=uHullDim.y;
+  float sternZ=(1.-smoothstep(sternEdge-.35,sternEdge+.35,L.z))*smoothstep(sternEdge-3.2-spk*3.4-boostF*3.,sternEdge-.1,L.z);
+  float sternX=1.-smoothstep(.12,uHullDim.x*.78+spk*.45+max(0.,sternEdge-L.z)*.14,abs(L.x));
   sternChurn=sternZ*sternX*(spk*.75+boostF*.55)*(.45+.7*n)*hfade;
  }
 
@@ -381,7 +383,7 @@ void main(){
 
  col=mix(col,foamCol,totalFoam);
  col+=sunC*footR*.15*(1.-night*.65)*clamp(pow(max(dot(reflect(-V,N),sun),0.),10.)*2.+.3,0.,1.5);
- col*=1.-.42*(1.-smoothstep(.6,2.,length(vec2(L.x,L.z*.4))))*step(-1.,L.y)*step(L.y,1.)*(1.-totalFoam);
+ col*=1.-.42*(1.-smoothstep(.6,2.,length(vec2(L.x/max(.5,uHullDim.x/1.12),L.z*.4/max(.5,uHullDim.z/3.1)))))*step(-1.2,L.y)*step(L.y,1.2)*(1.-totalFoam);
  // Atmospheric aerial perspective horizon blend
  col=mix(col,hor+sunC*pow(max(dot(-V,sun),0.),7.)*.22*(1.-night*.62),smoothstep(220.,2400.,dist));
 

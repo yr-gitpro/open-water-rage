@@ -4,6 +4,27 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
+## 2026-12-31 — Purchasable boat fleet with distinct hydrodynamic physics & 12 hull skins
+- **Branch:** `feat/boats-and-skins` (auto-merged to `main`)
+- **What changed:**
+  - `src/engine/boats.js` (new):
+    - **6 playable vessels (`BOAT_DEFS`)** with distinct 3D hulls, seating/crew offsets, wake widths, engine pitch multipliers, camera framing, hull cutouts, and full real-life environmental physics:
+      1. **`OW·01 Sport Cruiser`** (`$0`, default — original hull geometry & crew GLBs preserved untouched)
+      2. **`Apex PWC-300`** (`$650`, jet ski — featherlight mass, razor carving & deep inward bank, big jumps, shallow `0.18 m` draft for easy beaching, tandem saddle, higher-pitched jet engine)
+      3. **`Valkyrie 720 RIB`** (`$1,400`, rescue RIB — inflatable Hypalon pontoons w/ sealed stern end-cones, A-frame amber strobe, rock-solid rough-wave/tsunami stability, high lateral grip & `1.55×` hull armor)
+      4. **`Solis X-Cat 880`** (`$2,800`, speed catamaran — twin air-tunnel sponsons, dead-flat cornering, low drag for top speed & hydro-boost, huge wide twin wake, minimal wind heel)
+      5. **`Corsair V12 Offshore`** (`$4,500`, offshore powerboat — needle-nose hull, twin air scoops, triple V12 outboards, fastest top speed, long pitch inertia cutting chop, wide turning arcs, delicate `0.72×` racing hull)
+      6. **`Vermeer 42 Flybridge`** (`$7,500`, luxury yacht — heavyweight two-deck flybridge cruiser w/ salon glass, upper helm deck, twin satcom domes, warm glow windows, deep `0.98 m` draft grounding early on sandbars, `1.92×` armor, heavy low-end diesel rumble)
+    - **12 Hull Skins & Liveries (`SKIN_DEFS`)**: Preserved all 5 existing IDs (`white`, `coral`, `carbon`, `lagoon`, `gold`) and added 7 cached procedural `512×256` `CanvasTexture` liveries (**`Riviera GT` twin racing stripes**, **`Search & Rescue` chevron**, **`Pacific Fade` ocean wave gradient**, **`Miami Sunset` horizon fade**, **`Riva Mahogany` varnished plank woodgrain**, **`Naval Splinter` geometric camo**, **`Emerald Regatta` gold pinstripe**), plus woven carbon twill bump map and metallic flake textures. Mirrored/clamped UV wrapping eliminates harsh mid-hull gradient seams across every boat length.
+  - `src/shaders/ocean.js`: Added `uniform vec4 uHullDim` so the water cutout, hull ring, stern churn, and contact shadow adapt automatically to each boat's real beam, length, and keel depth (zero water flooding inside wide cats/yachts or oversized holes around the jet ski).
+  - `src/game/openWater.js`, `index.html`, `src/styles/hud.css`:
+    - Wrapped original `OW·01` hull geometry inside `ow01Hull` so fleet hulls swap lazily while preserving `readyplayer.me.glb` + retargeted `Xbot.glb` crew rigs intact.
+    - Parameterized `step(dt)`, `hitSolid()`, `damageHull()`, `stepSand()`, `windTick()`, engine audio Hz, camera framing, `bowKnot` anchor, and crew seat positions from `curBoat`.
+    - Upgraded the Boatyard modal with **`Fleet (6)` / `Skins (12)` / `Upgrades`** tabs, boat stat bars (`SPD`, `HND`, `STAB`, `ARM`), 2-column visual skin swatches, persistent save/load (`boatsOwned`, `activeBoatId`, `paintsOwned`, `paint` in `ow-save`), and a quick-open `⚓` / `Y` harbor button (blocked during races).
+    - Renamed `.sh_skin.eq` → `.sh_skin.sel` to prevent colliding with the radio equalizer `.eq` class, and raised the vertical `#bar` responsive breakpoint to `860px` so the extra anchor button never overlaps the center speed pill on narrower screens.
+  - `src/engine/multiplayer.js`: Synced `boatId` and `skinId` via Presence metadata & reliable JSON `ow-ctrl` (`hello`/`loadout`) with zero extra bytes on the 20 Hz binary state packet; remote peers render their real chosen boat & skin with mass-weighted 3-disc hull capsule collisions.
+- **Why:** Players asked for richer boat skins and purchasable vessels whose distinct real-life hydrodynamics visibly interact with waves, wind, sand grounding, impacts, and multiplayer collisions without hurting frame rate or startup time.
+
 ## 2026-12-25 — Restore towering steep tsunami wall with stable buoyancy & GPU-safe sky lock (PR #30)
 - **Branch:** `feat/restore-towering-tsunami-wall` (auto-merged to `main`)
 - **What changed:**
