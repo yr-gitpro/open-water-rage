@@ -4,7 +4,22 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
-## 2026-12-31 — Fix curved boat decks, hull windows, flybridge Z-fighting & crew seating heights
+## 2026-12-31 — Photorealistic boat-to-water interaction: bow spray wings, wake, wet hull & droplets
+- **Branch:** `feat/realistic-boat-water-interaction` (auto-merged to `main`)
+- **What changed:**
+  - `src/shaders/ocean.js`:
+    - Moved `boatInv`, `bspeed`, `boostF`, and `uHullDim` into shared `WAVE` uniforms so the **vertex shader** physically displaces a flared **bow shoulder wave crest** (`+0.18..0.48 m` swelling upward and tilting normals to catch sunlight) and a subtle **stern squat trough** behind the transom at speed (`bspeed > 1.2`).
+    - Added **always-on idle waterline lapping foam & contact AO meniscus** hugging hull sides, bow, and swim platform even at `0 KM/H`.
+    - Upgraded **stern prop-wash** into turbulent twin-stream boiling white foam over **glowing emerald-turquoise aerated water** with lacy Voronoi breakup (`lace`, `bub`, `nHi`) so it stays textured instead of solid white.
+    - Upgraded the existing `wk[32]` Kelvin V-wake loop with **divergent double chevron crests**, wider aerated inner wash carpet, and stronger wave-wake specular normals (`0.34 → 0.58`) — zero extra uniforms or CPU loops.
+  - `src/game/openWater.js`:
+    - Added **`attachHullWetness()`** `onBeforeCompile` shader on `white`, `navy`, `red`, and `accentPaint` (cleared on remote peer clones) so the lower hull dynamically darkens (`-26%`), turns mirror-wet (`roughness 0.07`), and shimmers with wavy aqua caustics as waves roll up/down and splash height climbs with speed.
+    - Added **3D translucent bow spray wing sheets** (`bowSprayGroup`, `280` tris total) with custom procedural scrolling mist GLSL shader curling symmetrically off both flared bow chines and scaling per vessel (`ow01` through `yacht`).
+    - Enhanced `splashCurtain()` and `step(dt)` to emit **backlit glassy `waterDrop()` droplets** + lacy foam beads at speed, on wave slams, and subtly around the bow & swim platform when idling. Tightened `dropMat` max lens point size (`26 → 10.5 px`) so close droplets stay crisp and sparkling instead of oversized bokeh circles.
+    - Scaled wake trail emission offset dynamically (`curBoat.wakeOff * 0.72`).
+- **Why:** Player reference photos highlighted five missing realism layers: curling translucent bow spray wings, idle swim-platform lapping foam, turbulent aerated twin-prop Kelvin wakes, wet glossy hull waterline caustics, and sharp sparkling droplet bursts.
+
+## 2026-12-31 — Fix curved boat decks, hull windows, flybridge Z-fighting & crew seating heights (PR #32)
 - **Branch:** `fix/boat-geometry-and-seating` (auto-merged to `main`)
 - **What changed:**
   - `src/engine/boats.js`:
