@@ -84,6 +84,44 @@ const M=(c,r=.4,m=0,o)=>new T.MeshStandardMaterial({color:lin(c),roughness:r,met
 const D={side:T.DoubleSide};
 const PM=(c,r,m,o)=>new T.MeshPhysicalMaterial({color:lin(c),roughness:r,metalness:m,clearcoat:1,clearcoatRoughness:.035,side:T.DoubleSide,...o});
 const white=PM('#F4F1EA',.18,.05),navy=PM('#121821',.2,.48),red=PM('#6e1916',.3,.2),accentPaint=PM('#FF4D1C',.18,.2),chrome=M('#e8edf0',.10,1),darkMetal=M('#1d2228',.3,.78),black=M('#121417',.38,.3),leather=M('#ffffff',.54,0,{map:stitch,normalMap:stitchNormal,normalScale:new T.Vector2(.7,.7)}),vest=M('#ff4d1c',.72),skin=M('#b97e5a',.7),cloth=M('#1d2838',.9),wood=M('#ffffff',.38,0,{map:teak,normalMap:teakNormal,normalScale:new T.Vector2(.85,.85),side:T.DoubleSide});
+/* Dynamic live hull waterline wetness & caustic wave-bounce sheen (matching ref photo 4!) */
+const hullWetU={y:{value:0},sp:{value:0},t:{value:0}};
+function attachHullWetness(mat,key){
+ if(!mat||mat.userData._hullWet)return;
+ mat.userData._hullWet=true;
+ mat.onBeforeCompile=sh=>{
+  sh.uniforms.uHWY=hullWetU.y;
+  sh.uniforms.uHWSp=hullWetU.sp;
+  sh.uniforms.uHWT=hullWetU.t;
+  sh.uniforms.uSunCH=U.sunC;
+  sh.uniforms.uNtH=U.night;
+  sh.vertexShader='varying vec3 vHullWP;\n'+sh.vertexShader.replace(
+   '#include <worldpos_vertex>',
+   '#include <worldpos_vertex>\nvHullWP=(modelMatrix*vec4(transformed,1.)).xyz;'
+  );
+  sh.fragmentShader='uniform float uHWY,uHWSp,uHWT,uNtH;uniform vec3 uSunCH;varying vec3 vHullWP;\n'+sh.fragmentShader.replace(
+   '#include <color_fragment>',
+   `#include <color_fragment>
+    float hWaveOff=sin(vHullWP.x*2.4+uHWT*3.1)*.05+cos(vHullWP.z*1.9-uHWT*2.8)*.045;
+    float hDH=vHullWP.y-(uHWY+hWaveOff);
+    float hWetBand=.14+uHWSp*.58;
+    float hWet=1.-smoothstep(hWetBand-.10,hWetBand+.10,hDH);
+    float hMen=exp(-pow((hDH-hWetBand*.92)/.055,2.))*(.28+.48*uHWSp);
+    diffuseColor.rgb*=1.-hWet*.26-hMen*.16;`
+  ).replace(
+   '#include <roughnessmap_fragment>',
+   `#include <roughnessmap_fragment>
+    roughnessFactor=mix(roughnessFactor,.07,clamp(hWet+hMen*.6,0.,1.));`
+  ).replace(
+   '#include <emissivemap_fragment>',
+   `#include <emissivemap_fragment>
+    float hCaust=pow(max(0.,sin(vHullWP.z*4.8+uHWT*5.2+sin(vHullWP.y*9.0))*cos(vHullWP.x*5.2-uHWT*4.1)),3.);
+    totalEmissiveRadiance+=mix(vec3(.09,.36,.38),uSunCH*.42,.35)*hWet*hCaust*(1.-uNtH*.8)*.36;`
+  );
+ };
+ mat.customProgramCacheKey=()=>`ow_hull_wet_${key}`;
+ mat.needsUpdate=true;}
+attachHullWetness(white,'w');attachHullWetness(navy,'n');attachHullWetness(red,'r');attachHullWetness(accentPaint,'a');
 
 /* boat — luxury sport cruiser */
 const boat=new T.Group();boat.rotation.order='YXZ';scene.add(boat);
@@ -751,9 +789,61 @@ add(new T.BoxGeometry(.64,.025,.7),chrome,0,.805,Z(.8)).rotation.x=-.05;
 add(new T.BoxGeometry(.56,.03,.62),PM('#0a1520',.04,.85),0,.815,Z(.8)).rotation.x=-.05;
 /* single shared warm cockpit light for night voyages (no extra shader per rival boat) */
 const boatLight=new T.PointLight(lin('#ffdfb0'),0,7,2);scene.add(boatLight);
+/* Volumetric 3D translucent bow spray wing sheets (matching ref photo 1!) — 280 tris total! */
+const bowSprayMat=new T.ShaderMaterial({
+ uniforms:{uT:{value:0},uAmt:{value:0},uSunC:{value:new T.Color(1,1,1)},uHor:{value:new T.Color(.8,.9,1)},uNt:{value:0}},
+ transparent:true,depthWrite:false,side:T.DoubleSide,
+ vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+ fragmentShader:`uniform float uT,uAmt,uNt;uniform vec3 uSunC,uHor;varying vec2 vUv;
+  float sh(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+  float sn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(sh(i),sh(i+vec2(1,0)),f.x),mix(sh(i+vec2(0,1)),sh(i+1.),f.x),f.y);}
+  void main(){
+   if(uAmt<.02)discard;
+   float u=vUv.x,v=vUv.y;
+   vec2 flow=vec2(u*6.5-uT*7.2,v*4.8-uT*11.5);
+   float s1=sn(flow),s2=sn(flow*2.3+vec2(4.1,-uT*4.0)),s3=sn(flow*5.1+vec2(9.2,uT*2.2));
+   float streak=s1*.48+s2*.34+s3*.18;
+   float fan=sin(u*3.14159)*(1.-smoothstep(.34,.96,v));
+   float torn=smoothstep(.34+v*.38,.84+v*.12,streak);
+   float alpha=fan*torn*uAmt*(.68+.38*s3)*smoothstep(0.,.14,v);
+   if(alpha<.02)discard;
+   vec3 mist=mix(mix(uHor,vec3(.88,.96,1.),.58),vec3(1.)+uSunC*.38*(1.-uNt*.78),smoothstep(.18,.74,streak+v*.22));
+   gl_FragColor=vec4(mist,clamp(alpha*.74,0.,1.));
+  }`
+});
+function buildBowSprayWings(){
+ const g=new T.Group();
+ const segU=14,segV=5;
+ for(const s of[1,-1]){
+  const p=[],uv=[],ix=[];
+  for(let i=0;i<=segU;i++){
+   const u=i/segU; // 0 = bow stem, 1 = aft mid-shoulder
+   const z=1.18-u*1.72;
+   const x0=.28+u*.72;
+   for(let j=0;j<=segV;j++){
+    const v=j/segV; // 0 = hull chine waterline, 1 = curling outer mist crest
+    const outX=v*(.42+u*1.65);
+    const outY=-.16+sin(v*PI*.82)*(.78+.55*u)-v*v*.30;
+    const sweepZ=-v*(.38+u*1.35);
+    p.push(s*(x0+outX),outY,z+sweepZ);
+    uv.push(u,v);
+   }
+  }
+  for(let i=0;i<segU;i++)for(let j=0;j<segV;j++){
+   const q=i*(segV+1)+j,r=q+segV+1;ix.push(q,q+1,r,r,q+1,r+1);
+  }
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.Float32BufferAttribute(p,3));
+  geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  geo.setIndex(ix);geo.computeVertexNormals();
+  const m=new T.Mesh(geo,bowSprayMat);m.renderOrder=4;g.add(m);
+ }
+ return g;}
+const bowSprayGroup=buildBowSprayWings();boat.add(bowSprayGroup);
+let bowSprayAmt=0,hullWetMem=0;
 /* Wrap original OW·01 hull, arch, engines & trim in ow01Hull so fleet hulls swap cleanly while preserving crew GLBs! */
 const ow01Hull=new T.Group();ow01Hull.name='boat_ow01';
-for(const ch of [...boat.children]){if(!ch.userData||!ch.userData._isProcCrew)ow01Hull.add(ch);}
+for(const ch of [...boat.children]){if(ch!==bowSprayGroup&&(!ch.userData||!ch.userData._isProcCrew))ow01Hull.add(ch);}
 boat.add(ow01Hull);
 const boatVariants=new Map();
 let activeBoatId='ow01',curBoat=BOAT_DEFS[0],boatsOwned=new Set(['ow01']),shopTab='fleet';
@@ -1454,16 +1544,22 @@ const pts=new T.Points(sg,SM);pts.renderOrder=4;pts.frustumCulled=false;scene.ad
 let pi=0;
 function spray(x,y,z,vx,vy,vz,life,size){const i=pi++%NP,d=pd[i];pp[i*3]=x;pp[i*3+1]=y;pp[i*3+2]=z;d.v.set(vx,vy,vz);d.l=d.m=life;ps[i]=size;}
 function splashCurtain(hit,noseDown,sternFirst,scale=1){
- const fx=sin(S.h),fz=cos(S.h),rx=fz,rz=-fx,k=clamp(hit/8,.45,1.7)*scale,nW=min(480,round(190*k));
- /* twin lateral chine wing sheets */
- for(let i=0;i<nW;i++){const s=i%2?1:-1,u=(random()*4.8-2.2),spLat=(5.5+random()*9.5)*k,spUp=(3.2+random()*6.8)*k;
-  const px=S.x+fx*u+rx*s*(1.05+random()*.35),pz=S.z+fz*u+rz*s*(1.05+random()*.35);
+ const fx=sin(S.h),fz=cos(S.h),rx=fz,rz=-fx,hL=curBoat.halfLen||2.4,hB=curBoat.halfBeam||1.1;
+ const k=clamp(hit/8,.45,1.7)*scale,nW=min(480,round(190*k));
+ /* twin lateral chine wing sheets scaled to vessel size */
+ for(let i=0;i<nW;i++){const s=i%2?1:-1,u=(random()*hL*2-hL*.92),spLat=(5.5+random()*9.5)*k,spUp=(3.2+random()*6.8)*k;
+  const px=S.x+fx*u+rx*s*(hB+random()*.35),pz=S.z+fz*u+rz*s*(hB+random()*.35);
   spray(px,S.pw+.08,pz,S.vx*.55+rx*s*spLat+fx*(random()*2-1),spUp,S.vz*.55+rz*s*spLat+fz*(random()*2-1),.5+random()*.55,.1+random()*.19);}
+ /* sunlit translucent droplet bead bursts (matching ref photo 5!) */
+ const nD=min(140,round(75*k));
+ if(typeof waterDrop==='function')for(let i=0;i<nD;i++){const s=i%2?1:-1,u=(random()*hL*1.7-hL*.45),spLat=(4+random()*9.5)*k;
+  const px=S.x+fx*u+rx*s*(hB+random()*.28),pz=S.z+fz*u+rz*s*(hB+random()*.28);
+  waterDrop(px,S.pw+.14,pz,S.vx*.5+rx*s*spLat+fx*(random()*2-1),(3.6+random()*7.5)*k,S.vz*.5+rz*s*spLat+fz*(random()*2-1),.55+random()*.45,.036+random()*.048,i%4===0?1:0,i%6===0);}
  /* bow-stuff wall or stern rooster-tail plume */
  const nP=min(190,round((noseDown||sternFirst?120:65)*k));
  for(let i=0;i<nP;i++){const s=random()*2-1;
-  if(noseDown){const fwd=(4.5+random()*7)*k;spray(S.x+fx*(2.4+random()*.6)+rx*s*.9,S.pw+.12,S.z+fz*(2.4+random()*.6)+rz*s*.9,S.vx*.45+fx*fwd+rx*s*4.5,(4.5+random()*6.5)*k,S.vz*.45+fz*fwd+rz*s*4.5,.55+random()*.5,.12+random()*.2);}
-  else{const bck=-(2.5+random()*5.5)*k;spray(S.x-fx*(2.5+random()*.7)+rx*s*1.05,S.pw+.1,S.z-fz*(2.5+random()*.7)+rz*s*1.05,S.vx*.45+fx*bck+rx*s*3.5,(3.5+random()*6)*k,S.vz*.45+fz*bck+rz*s*3.5,.5+random()*.55,.11+random()*.18);}}
+  if(noseDown){const fwd=(4.5+random()*7)*k;spray(S.x+fx*(hL+random()*.6)+rx*s*(hB*.8),S.pw+.12,S.z+fz*(hL+random()*.6)+rz*s*(hB*.8),S.vx*.45+fx*fwd+rx*s*4.5,(4.5+random()*6.5)*k,S.vz*.45+fz*fwd+rz*s*4.5,.55+random()*.5,.12+random()*.2);}
+  else{const bck=-(2.5+random()*5.5)*k;spray(S.x-fx*(hL+random()*.7)+rx*s*hB,S.pw+.1,S.z-fz*(hL+random()*.7)+rz*s*hB,S.vx*.45+fx*bck+rx*s*3.5,(3.5+random()*6)*k,S.vz*.45+fz*bck+rz*s*3.5,.5+random()*.55,.11+random()*.18);}}
  /* fine lingering mist cloud */
  const nM=min(160,round(75*k));
  for(let i=0;i<nM;i++){const a=random()*6.283,rr=1+random()*3.2;spray(S.x+cos(a)*rr,S.pw+.4+random()*.8,S.z+sin(a)*rr,S.vx*.35+cos(a)*2.2,1.2+random()*2.6,S.vz*.35+sin(a)*2.2,1.1+random()*.85,.2+random()*.28);}}
@@ -2455,6 +2551,10 @@ function switchBoat(id,quiet){
   activeDeckLedM=ent.deckLedM;activeUnderGlowM=ent.underGlowM;activeHeadLedM=ent.headLedM;activeMastGlowM=ent.mastGlowM;activeFlagMesh=ent.flagMesh||null;
  }
  U.uHullDim.value.set(...def.cutout);
+ if(typeof bowSprayGroup!=='undefined'&&bowSprayGroup){
+  bowSprayGroup.scale.set(max(.58,def.halfBeam/1.1),max(.55,min(1.45,def.halfBeam/1.05)),max(.62,def.halfLen/2.4));
+  bowSprayGroup.position.set(0,-.08,def.halfLen*.44);
+ }
  if(typeof bowKnot!=='undefined'&&bowKnot)bowKnot.position.set(...def.bowAnchor);
  if(typeof setHullScuff==='function')setHullScuff(def.scuff&&hullHp<70);
  applyCrewSeatOffsets();
@@ -5449,9 +5549,34 @@ function step(dt){
  wildlifeMgr.resolveSkiffBoatHit(S,wave,spray,thud,scrape);
  if(hypot(S.x-bea.position.x,S.z-bea.position.z)<(MP.on?16:7+max(0,hB-1.1)))reach();
  const a=abs(v);
- if(!flying&&!onRamp&&a>5)for(let i=0;i<a*(boostOn?.5:.34);i++){const s=random()<.5?1:-1,o=2+random()*a*.12;
-  spray(S.x-fx*bp.wakeOff+random()*.6-.3,wy+.06,S.z-fz*bp.wakeOff+random()*.6-.3,S.vx*.38+random()*2-1,.8+random()*a*(boostOn?.13:.09),S.vz*.38+random()*2-1,.4+random()*.45,.09+random()*(boostOn?.2:.15));
-  spray(S.x+fx*(hL*.25)+fz*s*bp.wakeW,wy+.15,S.z+fz*(hL*.25)-fx*s*bp.wakeW,S.vx*.45+fz*s*o,.4+random()*a*.06,S.vz*.45-fx*s*o,.22+random()*.3,.06+random()*.1);}
+ /* Dynamic bow spray wings + hull wetness surge + idle lapping droplets (matching ref photos 1, 2, 3, 5!) */
+ const tgtSpray=(flying||onRamp||beached)?0:clamp((a-3.2)/13.5,0,1.25)*(1+clamp(dBow*.95,0,.85)+boostF*.35);
+ bowSprayAmt+=(tgtSpray-bowSprayAmt)*min(1,dt*(tgtSpray>bowSprayAmt?8.5:4.2));
+ const tgtWet=(flying||onRamp)?0:clamp(a/20+dBow*.85+boostF*.32,0,1);
+ hullWetMem=tgtWet>hullWetMem?hullWetMem+(tgtWet-hullWetMem)*min(1,dt*10):max(0,hullWetMem-dt*.24);
+ if(!flying&&!onRamp&&!beached){
+  if(a>4){
+   /* Boiling twin prop-wash mist + flared chine spray + backlit glassy water droplets! */
+   const nSp=min(14,Math.ceil(a*(boostOn?.52:.34)));
+   for(let i=0;i<nSp;i++){const s=random()<.5?1:-1,o=2.4+random()*a*.14;
+    spray(S.x-fx*bp.wakeOff+fz*s*(bp.halfBeam*.32)+random()*.5-.25,wy+.08,S.z-fz*bp.wakeOff-fx*s*(bp.halfBeam*.32)+random()*.5-.25,S.vx*.36+random()*2.2-1.1,.9+random()*a*(boostOn?.15:.10),S.vz*.36+random()*2.2-1.1,.42+random()*.45,.10+random()*(boostOn?.22:.16));
+    spray(S.x+fx*(hL*.42)+fz*s*bp.wakeW,wy+.16,S.z+fz*(hL*.42)-fx*s*bp.wakeW,S.vx*.46+fz*s*o,.6+random()*a*.09,S.vz*.46-fx*s*o,.26+random()*.32,.07+random()*.11);}
+   if(typeof waterDrop==='function'){
+    const nDr=min(8,Math.ceil(a*.28+dBow*5));
+    for(let i=0;i<nDr;i++){const s=i%2?1:-1,o=2.2+random()*a*.17;
+     const bx=S.x+fx*(hL*.58+(random()-.4)*.9)+fz*s*(bp.halfBeam*.98),bz=S.z+fz*(hL*.58+(random()-.4)*.9)-fx*s*(bp.halfBeam*.98);
+     waterDrop(bx,wy+.18,bz,S.vx*.42+fz*s*o,1.2+random()*a*.13+dBow*2.6,S.vz*.42-fx*s*o,.36+random()*.34,.028+random()*.042,i%3===0?1:0,false);}
+    if(a>7)for(let i=0;i<2;i++){const s=i%2?1:-1;
+     waterDrop(S.x-fx*(bp.wakeOff-.6)+fz*s*(bp.halfBeam*.34),wy+.14,S.z-fz*(bp.wakeOff-.6)-fx*s*(bp.halfBeam*.34),S.vx*.25+(random()-.5)*2.4,1.2+random()*a*.08,S.vz*.25+(random()-.5)*2.4,.42+random()*.28,.032+random()*.034,1,false);}
+   }
+  }else if(typeof waterDrop==='function'&&(dBow>.05||dStern>.05)&&random()<dt*16){
+   /* Idle / anchored swim-platform & bow lapping bubbles (matching ref photo 2!) */
+   const atBow=random()<.4,s=random()<.5?1:-1;
+   const lx=atBow?S.x+fx*(hL*.85)+fz*s*(bp.halfBeam*.6):S.x-fx*(hL*1.04)+fz*s*(random()*.7*bp.halfBeam);
+   const lz=atBow?S.z+fz*(hL*.85)-fx*s*(bp.halfBeam*.6):S.z-fz*(hL*1.04)-fx*s*(random()*.7*bp.halfBeam);
+   waterDrop(lx,wy+.06,lz,fz*s*.45,.45+random()*.55,-fx*s*.45,.34+random()*.22,.024+random()*.022,random()<.5?1:0,false);
+  }
+ }
  if(scrapeCool>0)scrapeCool-=dt;
  if((gullT-=dt)<=0){gullT=13+random()*14;if(near[0]&&hypot(near[0].x-S.x,near[0].z-S.z)<320)gullCry();}
  if(AC){const n=AC.currentTime,gas=th>0||boostOn,rpm=.1+a/45+(gas?.18:0)+(boostOn?.28:0)+(flying&&gas?.3:0),hz=bp.engineHz||1;
@@ -6124,6 +6249,7 @@ function createRemoteRig(name,colorIdx,boatId='ow01',skinId='white'){
  const colHex=PEER_COLORS[clamp(colorIdx|0,0,PEER_COLORS.length-1)];
  const rDef=getBoatDef(boatId),rSkin=getSkinDef(skinId);
  const rWhite=white.clone(),rNavy=navy.clone(),rAccent=accentPaint.clone();
+ for(const rm of[rWhite,rNavy,rAccent]){rm.onBeforeCompile=()=>{};rm.customProgramCacheKey=()=>'rmt_hull_plain';}
  applySkinToMaterialSet(rSkin,{primary:rWhite,secondary:rNavy,accent:rAccent},lin);
  /* Default white skin tints lightly to peer accent color if uncustomized so rivals stay easy to spot! */
  if(rSkin.id==='white'&&colorIdx>0)rWhite.color.copy(lin(colHex));
@@ -6841,7 +6967,7 @@ const dropMat=new T.ShaderMaterial({
  uniforms:{H:{value:600},uSunC:{value:new T.Color(1,1,1)},uHor:{value:new T.Color(.7,.85,.95)},uNt:{value:0}},
  transparent:true,depthWrite:false,
  vertexShader:`attribute float a,s,k;uniform float H;varying float vA,vK;
- void main(){vA=a;vK=k;vec4 m=modelViewMatrix*vec4(position,1.);gl_PointSize=clamp(s*H/max(-m.z,.2),2.,26.);gl_Position=projectionMatrix*m;}`,
+ void main(){vA=a;vK=k;vec4 m=modelViewMatrix*vec4(position,1.);gl_PointSize=clamp(s*H/max(-m.z,.25),1.5,10.5);gl_Position=projectionMatrix*m;}`,
  fragmentShader:`uniform vec3 uSunC,uHor;uniform float uNt;varying float vA,vK;
  void main(){vec2 p=gl_PointCoord-.5;float r=length(p);if(r>.5)discard;
  if(vK<.5){
@@ -7422,6 +7548,11 @@ function loop(now){
  if(skMoved)for(const k of['position','a','s','c'])skGeo.attributes[k].needsUpdate=true;
  if(crashFx>0){crashFx=max(0,crashFx-dt*1.8);if($('crashfx'))$('crashfx').style.opacity=crashFx.toFixed(2);}
  boat.position.set(S.x,S.y+.22,S.z);boat.rotation.set(-S.p,S.h,S.r+sandList+windHeel);boat.updateMatrixWorld();U.boatInv.value.copy(boat.matrixWorld).invert();U.bspeed.value=(onFoot&&!valetDriving)||S.air>.2||onRamp?0:abs(spd)+(cavT>0?12:0);U.boostF.value=(onFoot&&!valetDriving)||S.air>.2||onRamp?0:boostF+(cavT>0?.45:0);
+ /* Update live hull wetness & 3D bow spray wings */
+ hullWetU.y.value=S.pw;hullWetU.sp.value=onFoot?0:hullWetMem;hullWetU.t.value=time;
+ bowSprayMat.uniforms.uT.value=time;bowSprayMat.uniforms.uAmt.value=(onFoot&&!valetDriving)||S.air>.2||onRamp?0:bowSprayAmt;
+ bowSprayMat.uniforms.uSunC.value.copy(U.sunC.value);bowSprayMat.uniforms.uHor.value.copy(U.hor.value);bowSprayMat.uniforms.uNt.value=U.night.value;
+ bowSprayGroup.visible=bowSprayMat.uniforms.uAmt.value>.02;
  if(U.imp.value.w>0){U.imp.value.z+=dt;if(U.imp.value.z>3.2)U.imp.value.w=0;}
  if(activeRadome)activeRadome.rotation.y=time*2.2;
  const nt=U.night.value,dsk=max(0,.35-U.sun.value.y);
@@ -7510,7 +7641,7 @@ function loop(now){
  for(const b of buoys){const bw=wave(b.x,b.z);b.g.position.y=bw;b.g.rotation.set(sin(time*1.3+b.phase)*.09,0,cos(time*1.1+b.phase)*.09);
   const pulse=.25+.75*(sin(time*2.6+b.phase)>.35?1:0)*(1+U.night.value*1.5);b.lm.color.copy(lin(b.redSide?'#ff3030':'#30ff80')).multiplyScalar(pulse*3.2);
   if(b.cool>0)b.cool-=dt;else if(!onFoot&&hypot(S.x-b.x,S.z-b.z)<11){b.cool=8;if(AC)tone(b.redSide?523:659,0,.65,.09);}}
- const sx=S.x-fx*3,sz=S.z-fz*3,wake={x:sx,z:sz,k:(onFoot&&!valetDriving)||S.air>.25?0:clamp((abs(spd)-1)/9,0,1),a:0};
+ const sx=S.x-fx*(curBoat.wakeOff*.72),sz=S.z-fz*(curBoat.wakeOff*.72),wake={x:sx,z:sz,k:(onFoot&&!valetDriving)||S.air>.25?0:clamp((abs(spd)-1)/9,0,1),a:0};
  trail.forEach(p=>p.a+=dt);
  if(trail.length<2||hypot(sx-trail[1].x,sz-trail[1].z)>3.5)trail.unshift(wake);else trail[0]=wake;
  if(trail.length>32)trail.pop();

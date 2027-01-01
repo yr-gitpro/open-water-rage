@@ -102,7 +102,7 @@ vec3 sky(vec3 d){
 }
 `;
 
-export const WAVE = `uniform vec4 isl[6];uniform float waveStr;uniform float windStr;uniform vec4 uTsunami;float cd;
+export const WAVE = `uniform vec4 isl[6];uniform float waveStr;uniform float windStr;uniform vec4 uTsunami;uniform mat4 boatInv;uniform float bspeed,boostF;uniform vec4 uHullDim;float cd;
 float tsuH(vec2 p,float sh){
  if(uTsunami.w<.05)return 0.;
  float s=dot(p,uTsunami.xy)-uTsunami.z;
@@ -162,17 +162,45 @@ void main(){
  float swZone=1.-smoothstep(-.5,2.2,sh);
  float bY=beachSurfY(sh,er)+.028;
  float finalY=mix(d.y,max(d.y,bY),swZone);
- vB=p;vP=vec3(p.x+d.x*(1.-swZone*.85),finalY,p.y+d.z*(1.-swZone*.85));
- vN=normalize(mix(normalize(cross(bz,tx)),vec3(0.,1.,0.),swZone*.78));
+ vec3 outP=vec3(p.x+d.x*(1.-swZone*.85),finalY,p.y+d.z*(1.-swZone*.85));
+ vec3 outN=normalize(mix(normalize(cross(bz,tx)),vec3(0.,1.,0.),swZone*.78));
+ // Physical hull wave displacement: pile up bow shoulder crest & slight stern squat trough!
+ if(bspeed>1.2){
+  vec3 hL=(boatInv*vec4(outP.x,0.,outP.z,1.)).xyz;
+  float hSpanV=max(.6,uHullDim.z-.2);
+  float maxRange=uHullDim.z*3.2+4.5;
+  if(abs(hL.z)<maxRange&&abs(hL.x)<uHullDim.x*4.2+2.5){
+   float spV=clamp(bspeed/18.,0.,1.25);
+   float hwV=uHullDim.x*(hL.z>.2?max(0.,1.-pow((hL.z-.2)/hSpanV,2.4)):1.);
+   float sideOut=abs(hL.x)-hwV;
+   // Flared bow shoulder ridge swelling UP right outside the hull chine and sweeping aft
+   float bowZ=smoothstep(-uHullDim.z*.4,uHullDim.z*.92,hL.z)*(1.-smoothstep(uHullDim.z*.95,uHullDim.z*1.45,hL.z));
+   float ridge=exp(-pow((sideOut-(.32+.25*spV))/(.55+.35*spV),2.))*bowZ;
+   // Stern squat dip just behind the transom when on plane
+   float sternEdge=uHullDim.y;
+   float trZ=smoothstep(sternEdge-2.8-spV*2.,sternEdge-.2,hL.z)*(1.-smoothstep(sternEdge-.2,sternEdge+.4,hL.z));
+   float trX=1.-smoothstep(uHullDim.x*.3,uHullDim.x*1.25,abs(hL.x));
+   float disp=(ridge*(.18+.30*spV)-trZ*trX*(.08+.14*spV))*(1.-swZone);
+   outP.y+=disp;
+   finalY+=disp;
+   // Tilt normal slightly along bow shoulder slope so sunlight catches the sculpted ridge!
+   if(ridge>.04){
+    vec2 outDir=normalize(vec2(sign(hL.x)*(sideOut-.32),-.35));
+    outN=normalize(outN+vec3(outDir.x,0.,outDir.y)*ridge*.42*spV);
+   }
+  }
+ }
+ vB=p;vP=outP;
+ vN=outN;
  vJ=tx.x*bz.z-tx.z*bz.x;vH=finalY;
  vTsu=uTsunami.w>.05?clamp(th/max(uTsunami.w*.62,.1),0.,1.):0.;
  gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);
 }`;
 
 export const FS = `varying vec3 vP,vN;varying vec2 vB;varying float vJ,vH,vTsu;
-uniform vec4 wk[32],imp;uniform mat4 boatInv;uniform sampler2D refl;uniform vec2 res;
-uniform float detail,bspeed,boostF,useRefl;uniform int wkCount,wrCount;
-uniform vec4 wr[16],wf[4],uHullDim;
+uniform vec4 wk[32],imp;uniform sampler2D refl;uniform vec2 res;
+uniform float detail,useRefl;uniform int wkCount,wrCount;
+uniform vec4 wr[16],wf[4];
 
 vec2 dn(vec2 p){vec2 i=floor(p),f=fract(p),u=f*f*f*(f*(f*6.-15.)+10.),du=30.*f*f*(f*(f-2.)+1.);float a=h21(i),b=h21(i+vec2(1,0)),c=h21(i+vec2(0,1)),e=h21(i+1.);return du*vec2(mix(b-a,e-c,u.y),mix(c-a,e-b,u.x));}
 float vor(vec2 p){vec2 i=floor(p),f=fract(p);float m=2.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 o=vec2(x,y),q=o+.5+.42*sin(t*.7+6.28*vec2(h21(i+o),h21(i+o+7.7)))-f;m=min(m,dot(q,q));}return sqrt(m);}
@@ -217,33 +245,62 @@ void main(){
  }
  N=normalize(N-vec3(gr.x,0.,gr.y));
 
- // Active-count early-out wake loop (0 cost when stationary!)
- float wc=0.,wa=0.;vec2 wg=vec2(0);
- if(wkCount>1&&dist<210.&&distance(vP.xz,wk[0].xy)<135.){
+ // Active-count early-out Kelvin V-wake + boiling aerated prop-wash carpet (0 cost when stationary!)
+ float wc=0.,wa=0.,wkTurq=0.;vec2 wg=vec2(0);
+ if(wkCount>1&&dist<240.&&distance(vP.xz,wk[0].xy)<155.){
+  float wkWBase=max(.55,uHullDim.x*.85);
   for(int i=0;i<31;i++){
    if(i>=wkCount-1)break;
    vec4 A=wk[i],B=wk[i+1];if(B.z<=0.)continue;
    vec2 pa=vP.xz-A.xy,ba=B.xy-A.xy;
    float h=clamp(dot(pa,ba)/max(dot(ba,ba),.001),0.,1.);
-   vec2 o=pa-ba*h;float e=length(o),age=mix(A.w,B.w,h),k=mix(A.z,B.z,h),w=.4+age*.35,x=(e-1.3-age*4.2)/w;
-   wc=max(wc,k*(1.-smoothstep(.3,1.6+age*1.2,e))*exp(-age*.38));
-   float ar=k*exp(-x*x-age*.42);
-   if(ar>wa){wa=ar;wg=-2.*x/w*ar*o/max(e,.01);}
+   vec2 o=pa-ba*h;float e=length(o),age=mix(A.w,B.w,h),k=mix(A.z,B.z,h);
+   // Boiling inner aerated prop-wash carpet (widens gently with age!)
+   float innerW=wkWBase*(.95+age*.45);
+   float wash=k*(1.-smoothstep(.15,innerW*1.65,e))*exp(-age*.34);
+   wc=max(wc,wash*1.12);
+   wkTurq=max(wkTurq,k*(1.-smoothstep(.1,innerW*2.2,e))*exp(-age*.30));
+   // Sharp sunlit outer Kelvin V-crest shoulder + secondary chevron wave
+   float armDist=wkWBase*1.08+age*4.1;
+   float w=.38+age*.34,x=(e-armDist)/w;
+   float ar=k*exp(-x*x-age*.38);
+   float x2=(e-armDist*.68)/(w*.78);
+   float ar2=k*.55*exp(-x2*x2-age*.48);
+   if(ar+ar2>wa){wa=ar+ar2;wg=((-2.*x/w*ar)+(-2.*x2/(w*.78)*ar2))*o/max(e,.01);}
   }
  }
 
  float n=vn(vP.xz*.6+vec2(t*.12,-t*.08))*.65+vn(vP.xz*1.4-vec2(t*.09,t*.11))*.35;
- float spk=clamp(bspeed/18.,0.,1.);
+ float nHi=vn(vP.xz*2.8+vec2(-t*.24,t*.18));
+ float spk=clamp(bspeed/18.,0.,1.2);
  float bdz=max(0.,abs(L.z-.05)-uHullDim.z*.95),bdx=max(0.,abs(L.x)-hw);
- float hullRing=0.,sternChurn=0.;
- if(abs(L.y)<1.4&&length(L.xz)<uHullDim.z*2.6+4.){
-  float hfade=1.-smoothstep(.45,1.25,abs(L.y));
-  float hd=length(vec2(bdx,bdz));float bow=smoothstep(-uHullDim.z*.58,uHullDim.z*.84,L.z);
-  hullRing=(1.-smoothstep(0.,.45+spk*.75*bow+.25*n,hd))*(.18+.72*spk)*smoothstep(-.05,.12,hd+.05)*(.55+.6*n)*hfade;
+ float hullRing=0.,sternChurn=0.,hullAO=0.,hullTurq=0.;vec2 hullG=vec2(0);
+ if(abs(L.y)<1.8&&length(L.xz)<uHullDim.z*2.8+6.){
+  float hfade=1.-smoothstep(.45,1.45,abs(L.y));
+  float hd=length(vec2(bdx,bdz));float bow=smoothstep(-uHullDim.z*.52,uHullDim.z*.88,L.z);
+  // Always-on idle lapping foam meniscus around hull sides, bow & swim platform (even at 0 km/h!)
+  float lap=sin(L.z*3.2-t*3.6+n*4.5)*.5+.5;
+  float idleRing=(1.-smoothstep(0.,.22+.24*lap+.16*nHi,hd))*(.28+.38*lap+.26*n)*smoothstep(-.04,.06,hd+.02);
+  // Active speed bow shoulder & flared side chine foam ribbon
+  float spdRing=(1.-smoothstep(0.,.52+spk*.95*bow+.35*n,hd))*(.18+.88*spk)*smoothstep(-.05,.12,hd+.05)*(.58+.52*n);
+  hullRing=max(idleRing,spdRing)*hfade;
+  // Crisp dark contact ambient occlusion directly beneath hull overhang/chine
+  hullAO=(1.-smoothstep(0.,.38+.22*spk,hd))*hfade;
+  // Turbulent boiling twin-prop stern churn right behind transom & swim platform!
   float sternEdge=uHullDim.y;
-  float sternZ=(1.-smoothstep(sternEdge-.35,sternEdge+.35,L.z))*smoothstep(sternEdge-3.2-spk*3.4-boostF*3.,sternEdge-.1,L.z);
-  float sternX=1.-smoothstep(.12,uHullDim.x*.78+spk*.45+max(0.,sternEdge-L.z)*.14,abs(L.x));
-  sternChurn=sternZ*sternX*(spk*.75+boostF*.55)*(.45+.7*n)*hfade;
+  float sternZ=(1.-smoothstep(sternEdge-.42,sternEdge+.42,L.z))*smoothstep(sternEdge-3.8-spk*4.2-boostF*3.6,sternEdge-.1,L.z);
+  float twinX=max(1.-smoothstep(.08,.58+spk*.38+max(0.,sternEdge-L.z)*.16,abs(abs(L.x)-uHullDim.x*.34)),
+   1.-smoothstep(.15,uHullDim.x*.92+spk*.55+max(0.,sternEdge-L.z)*.18,abs(L.x)));
+  float idleStern=(1.-smoothstep(sternEdge-1.05,sternEdge+.15,L.z))*(1.-smoothstep(uHullDim.x*.75,uHullDim.x*1.12,abs(L.x)))*(.32+.35*lap);
+  float boil=(.58+.52*nHi)*(.55+.65*n);
+  sternChurn=max(idleStern,sternZ*twinX*(.24+spk*.88+boostF*.68))*boil*hfade;
+  // Glowing aerated emerald-turquoise bubble water right around bow & stern wash
+  hullTurq=clamp(max(sternZ*twinX*(.35+spk*.75),idleStern*.55)+hullRing*.55,0.,1.)*hfade;
+  // Ripple gradient pushing outward from hull edge so sunlight glints off the lapping meniscus!
+  if(hd>.01&&hd<2.4){
+   float ringRip=sin(hd*15.-t*5.8-spk*4.2)*exp(-hd*1.65)*(.16+.28*spk)*hfade;
+   hullG=vec2(bdx*sign(L.x+.001),bdz*sign(L.z-.05+.001))/max(hd,.01)*ringRip;
+  }
  }
 
  float impR=0.,impB=0.;vec2 impG=vec2(0);
@@ -286,7 +343,7 @@ void main(){
   }
  }
 
- N=normalize(N-vec3(wg.x*.34+impG.x*.48+footG.x,0.,wg.y*.34+impG.y*.48+footG.y));
+ N=normalize(N-vec3(wg.x*.58+impG.x*.48+footG.x+hullG.x,0.,wg.y*.58+impG.y*.48+footG.y+hullG.y));
  N=normalize(N+V*max(0.,.04-dot(N,V)));
  float NV=clamp(dot(N,V),0.,1.);vec3 r=reflect(-V,N);r.y=abs(r.y);
 
@@ -310,7 +367,11 @@ void main(){
  // Deep emerald-slate absorption inside a towering tsunami wall so the face looks massive and real!
  if(vTsu>.08)body=mix(body,mix(deep*.65,shal*.92,smoothstep(.15,.72,vTsu)*(.45+.55*sss)),smoothstep(.08,.65,vTsu)*.62);
  body*=1.-footShad*.58;
- body=mix(body,shal*(.18+amb*.82),clamp(max(wc*1.1,max(sternChurn*.8,impB*.95)),0.,.72));
+ // Glowing aerated emerald-turquoise bubble water inside prop-wash, swim-platform churn & trailing wake
+ float aerTurq=clamp(max(max(wkTurq*.85,hullTurq),max(wc*1.1,max(sternChurn*.95,impB*.95))),0.,.88);
+ body=mix(body,mix(shal,vec3(.24,.82,.78),.35)*(.26+amb*.95+sunC*.22*(1.-night*.7)),aerTurq);
+ // Crisp contact shadow band right along the displaced waterline meniscus
+ body*=1.-hullAO*.38;
 
  vec4 rf=vec4(0.);
  if(useRefl>.5){
@@ -353,14 +414,14 @@ void main(){
  float sheetBehind=smoothstep(.04,.32,d1)*(1.-smoothstep(.55,4.2,d1))*swashBand;
 
  float tsuCrest=smoothstep(.38,.90,vTsu)*(0.68+0.32*n);
- float mk=clamp(max(max(max(cap,sfRoll),tsuCrest),max(max(wc*1.3,wa*.85),max(max(hullRing*.95,sternChurn),max(max(impR*1.05,impB*1.35),max(footFoam*1.35,footR*.52))))),0.,1.),lace=0.,foam=0.;
+ float mk=clamp(max(max(max(cap,sfRoll),tsuCrest),max(max(wc*1.45,wa*1.08),max(max(hullRing*1.25,sternChurn*1.28),max(max(impR*1.05,impB*1.35),max(footFoam*1.35,footR*.52))))),0.,1.),lace=0.,foam=0.;
  float bub=0.;
  if(dist<240.){
   vec2 q=vP.xz+vec2(n,vn(vP.xz*.7))*1.2;
   lace=vor(q*1.8)*.62+vor(q*4.8)*.38;
   bub=vor(vP.xz*8.5+vec2(t*.16,-t*.12))*.58+vn(vP.xz*26.)*.42;
   if(mk>.01){
-   foam=clamp(smoothstep(1.-mk,1.38-mk*.8,lace+n*.24)+smoothstep(.7,1.,wc)*.6+sternChurn*.45,0.,1.)*smoothstep(0.,.18,mk);
+   foam=clamp(smoothstep(1.-mk,1.42-mk*.76,lace*.82+n*.26+bub*.18)+smoothstep(.76,1.05,wc)*.46+sternChurn*.30*lace+hullRing*.26*bub,0.,1.)*smoothstep(0.,.14,mk);
   }
  }else if(mk>.01){
   lace=.65;bub=.6;foam=smoothstep(.2,.85,mk)*.75;
