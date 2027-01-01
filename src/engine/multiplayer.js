@@ -98,6 +98,8 @@ function makePeerEntry(id) {
     id,
     name: 'Sailor',
     colorIdx: 1,
+    boatId: 'ow01',
+    skinId: 'white',
     isHost: false,
     joinedAt: 0,
     pc: null,
@@ -159,6 +161,8 @@ export function createMultiplayerManager({
   let myId = '';
   let myName = 'Captain';
   let myColorIdx = 0;
+  let myBoatId = 'ow01';
+  let mySkinId = 'white';
   let myJoinedAt = 0;
   let udpSendAcc = 0;
   let relaySendAcc = 0;
@@ -227,6 +231,8 @@ export function createMultiplayerManager({
         name: myName,
         isHost,
         colorIdx: myColorIdx,
+        boatId: myBoatId,
+        skinId: mySkinId,
         joinedAt: myJoinedAt,
       },
     });
@@ -534,11 +540,13 @@ export function createMultiplayerManager({
       if (meta.name) entry.name = String(meta.name).slice(0, 14);
       if (typeof meta.isHost === 'boolean') entry.isHost = meta.isHost;
       if (!isHost && Number.isInteger(meta.colorIdx)) entry.colorIdx = clamp(meta.colorIdx, 0, 3);
+      if (typeof meta.boatId === 'string') entry.boatId = meta.boatId.slice(0, 24);
+      if (typeof meta.skinId === 'string') entry.skinId = meta.skinId.slice(0, 24);
       if (meta.joinedAt) entry.joinedAt = meta.joinedAt;
     }
     entry.lastSeen = performance.now() * 0.001;
     if (isNew && active) {
-      sendCtrlToPeer(entry, { type: 'hello', name: myName, colorIdx: myColorIdx });
+      sendCtrlToPeer(entry, { type: 'hello', name: myName, colorIdx: myColorIdx, boatId: myBoatId, skinId: mySkinId });
       if (isHost) {
         sendCtrlToPeer(entry, { type: 'assign', colorIdx: entry.colorIdx });
         if (lastWorld) sendCtrlToPeer(entry, { type: 'world', ...lastWorld });
@@ -583,7 +591,13 @@ export function createMultiplayerManager({
     } else if (msg.type === 'hello' && entry) {
       entry.name = String(msg.name || 'Sailor').slice(0, 14);
       if (!isHost && Number.isInteger(msg.colorIdx)) entry.colorIdx = clamp(msg.colorIdx, 0, 3);
+      if (typeof msg.boatId === 'string') entry.boatId = msg.boatId.slice(0, 24);
+      if (typeof msg.skinId === 'string') entry.skinId = msg.skinId.slice(0, 24);
       if (isHost) broadcastPeerList();
+      notifyPeers();
+    } else if (msg.type === 'loadout' && entry) {
+      if (typeof msg.boatId === 'string') entry.boatId = msg.boatId.slice(0, 24);
+      if (typeof msg.skinId === 'string') entry.skinId = msg.skinId.slice(0, 24);
       notifyPeers();
     } else if (msg.type === 'assign' && !isHost) {
       if (Number.isInteger(msg.colorIdx)) {
@@ -1049,9 +1063,18 @@ export function createMultiplayerManager({
     myName = cleanName(name);
     if (active) {
       trackPresence();
-      broadcastCtrl({ type: 'hello', name: myName, colorIdx: myColorIdx });
+      broadcastCtrl({ type: 'hello', name: myName, colorIdx: myColorIdx, boatId: myBoatId, skinId: mySkinId });
     }
     notifyPeers();
+  }
+
+  function setLoadout(boatId, skinId) {
+    myBoatId = String(boatId || 'ow01').slice(0, 24);
+    mySkinId = String(skinId || 'white').slice(0, 24);
+    if (active) {
+      trackPresence();
+      broadcastCtrl({ type: 'loadout', boatId: myBoatId, skinId: mySkinId });
+    }
   }
 
   function packLocalState(localState, nowS) {
@@ -1195,6 +1218,7 @@ export function createMultiplayerManager({
     startRace,
     endRace,
     setName,
+    setLoadout,
     getSummary,
     getPeers: () => peers,
     isActive: () => active,
