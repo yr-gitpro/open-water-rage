@@ -4,7 +4,19 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
-## 2026-12-31 — Purchasable boat fleet with distinct hydrodynamic physics & 12 hull skins
+## 2026-12-31 — Fix curved boat decks, hull windows, flybridge Z-fighting & crew seating heights
+- **Branch:** `fix/boat-geometry-and-seating` (auto-merged to `main`)
+- **What changed:**
+  - `src/engine/boats.js`:
+    - Added **`deckSlab()`** (extruded decks matching the exact `wd(u)` hull curve) and **`hullBand()`** (curved side ribbons hugging lofted hull topsides) so no straight boxes poke out of tapered bows or float off hull walls.
+    - **Vermeer 42 Flybridge (`yacht`):** Rebuilt main teak deck as a curved `deckSlab`, replaced protruding straight hull window/glow/strake boxes with curved `hullBand` ribbons, seated foredeck loungers cleanly onto the curved bow cap with matching upward slope (`-0.055 rad`), rebuilt salon glass as flush recessed panels with mullions on a clean pearl-white gelcoat superstructure (eliminating vertical striping on pillars), raised the flybridge teak deck above the roof slab (`2.47 → 2.50`) to eliminate Z-fighting, anchored bow pulpit stanchions & hardtop pillars directly to the deck, and fixed flybridge crew/chair/wheel/throttle heights (`y: 2.12 → 2.51`) so legs rest cleanly on the teak floor.
+    - **Solis X-Cat 880 (`catamaran`):** Built wing-bridge & teak inlay via `deckSlab`, replaced straight sponson strips with curved ribbons, and raised chairs/crew/wheel/throttle/canopy/arch onto the teak deck top (`y: 0.24 → 0.82`) so chairs are no longer buried in the deck.
+    - **Valkyrie 720 RIB (`rib`):** Built curved teak deck via `deckSlab` tucked inside the inflatable pontoons, added cylindrical rescue collar bands wrapping the mid-pontoons, raised pontoon grab-line ropes clear of the tube wall, and shifted helm seats/crew back `8 cm` for clean toe clearance behind the console.
+    - **Corsair V12 Offshore (`cigarette`):** Replaced straight side stripe with a curved `hullBand` ribbon, built contoured aft cockpit teak deck, and matched the twin V12 air-scoop pitch (`-0.016 rad`) to the rising foredeck slope.
+    - **Apex PWC-300 (`jetski`):** Built curved footwell floor & accent stripe, tucked nose cowl forward for rider legroom, lowered/repositioned the tandem saddle bolster, and raised rider/passenger/handlebar heights so neither rider clips into the saddle or cowl.
+- **Why:** Close-up player screenshots exposed overhanging rectangular decks, floating hull window boxes, flybridge Z-fighting, and sunken crew legs on the new vessels; this rebuild aligns every deck, trim strip, window, railing, and seat mathematically to each hull.
+
+## 2026-12-31 — Purchasable boat fleet with distinct hydrodynamic physics & 12 hull skins (PR #31)
 - **Branch:** `feat/boats-and-skins` (auto-merged to `main`)
 - **What changed:**
   - `src/engine/boats.js` (new):
