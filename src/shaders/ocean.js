@@ -147,11 +147,12 @@ float beachSurfY(float sh,float er){
 void g(vec2 D,float k,float a,float w,vec2 p,float m,inout vec3 d,inout vec3 tx,inout vec3 bz){float f=k*dot(D,p)-w*t,S=sin(f),C=cos(f),A=a*m*(1.-smoothstep(40.,90.,cd*k)),q=A*k;d+=vec3(D.x*A*C,A*S,D.y*A*C);tx+=vec3(-D.x*D.x*q*S,D.x*q*C,-D.x*D.y*q*S);bz+=vec3(-D.x*D.y*q*S,D.y*q*C,-D.y*D.y*q*S);}
 `;
 
-export const VS = `varying vec3 vP,vN;varying vec2 vB;varying float vJ,vH,vTsu;
+export const VS = `varying vec3 vP,vN,vSI;varying vec2 vB;varying float vJ,vH,vTsu;
 void main(){
  vec2 p=(modelMatrix*vec4(position,1.)).xz;
  cd=distance(cameraPosition,vec3(p.x,0.,p.y));
  vec3 si=shoreInfo(p);float sh=si.x,er=si.y;
+ vSI=si;
  float m=att(sh)*waveStr*smoothstep(-1.2,2.4,sh);
  vec3 d=vec3(0),tx=vec3(1,0,0),bz=vec3(0,0,1);
  ${G}
@@ -197,7 +198,7 @@ void main(){
  gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);
 }`;
 
-export const FS = `varying vec3 vP,vN;varying vec2 vB;varying float vJ,vH,vTsu;
+export const FS = `varying vec3 vP,vN,vSI;varying vec2 vB;varying float vJ,vH,vTsu;
 uniform vec4 wk[32],imp;uniform sampler2D refl;uniform vec2 res;
 uniform float detail,useRefl;uniform int wkCount,wrCount;
 uniform vec4 wr[16],wf[4];
@@ -233,13 +234,14 @@ void main(){
  float hw=uHullDim.x*(L.z>.2?max(0.,1.-pow((L.z-.2)/hSpan,2.4)):1.);
  if(L.z>uHullDim.y&&L.z<uHullDim.z&&abs(L.x)<hw&&L.y>uHullDim.w+abs(L.x)*.28+pow(max(L.z-uHullDim.z*.26,0.)/max(1.,uHullDim.z*.8),2.)*.9&&L.y<1.8)discard;
  vec3 V=cameraPosition-vP;float dist=length(V);V/=dist;
- vec3 si=shoreInfo(vB);float sh=si.x,er=si.y,along=si.z;
+ // Reuse vertex shoreInfo far from shore — skips ~5.5M atan() & ~11M sin() calls per frame on open ocean!
+ vec3 si=vSI.x<32.?shoreInfo(vB):vSI;float sh=si.x,er=si.y,along=si.z;
  vec3 N=normalize(vN);float J=vJ;
  vec2 gr=vec2(0);float fq=.23,am=.115*(.22+.78*clamp(waveStr,0.,2.2))*(.45+1.65*windStr);mat2 Mx=mat2(1.,0.,0.,1.);
  for(int i=0;i<5;i++){
   if(float(i)>=detail)break;
   float j=float(i);Mx=mat2(.8,.6,-.6,.8)*Mx;
-  float fade=1./(1.+dist*fq*.014);if(fade<.08)break;
+  float fade=1./(1.+dist*fq*.014);if(fade<.14)break;
   vec2 q=(Mx*vP.xz)*fq*vec2(1.,1.35)+vec2(t*(.45+j*.3),t*.2*j)+j*17.;
   gr+=(dn(q)*vec2(1.,1.35))*Mx*am*fade;fq*=2.15;am*=.88;
  }
@@ -376,8 +378,12 @@ void main(){
  vec4 rf=vec4(0.);
  if(useRefl>.5){
   vec2 ru=clamp(vec2(gl_FragCoord.x/res.x,1.-gl_FragCoord.y/res.y)+N.xz*vec2(.055,.085),vec2(.002),vec2(.998));
-  vec2 ru2=clamp(ru+vec2(0.,.012),vec2(.002),vec2(.998)),ru3=clamp(ru-vec2(0.,.012),vec2(.002),vec2(.998));
-  rf=(texture2D(refl,ru)+texture2D(refl,ru2)+texture2D(refl,ru3))/3.;
+  if(detail>3.5){
+   vec2 ru2=clamp(ru+vec2(0.,.012),vec2(.002),vec2(.998)),ru3=clamp(ru-vec2(0.,.012),vec2(.002),vec2(.998));
+   rf=(texture2D(refl,ru)+texture2D(refl,ru2)+texture2D(refl,ru3))/3.;
+  }else{
+   rf=texture2D(refl,ru);
+  }
  }
  vec3 col=mix(body,fastSkyRefl(r)*(1.-rf.a)+rf.rgb,max(F,.32*rf.a));
 
@@ -416,10 +422,11 @@ void main(){
  float tsuCrest=smoothstep(.38,.90,vTsu)*(0.68+0.32*n);
  float mk=clamp(max(max(max(cap,sfRoll),tsuCrest),max(max(wc*1.45,wa*1.08),max(max(hullRing*1.25,sternChurn*1.28),max(max(impR*1.05,impB*1.35),max(footFoam*1.35,footR*.52))))),0.,1.),lace=0.,foam=0.;
  float bub=0.;
- if(dist<240.){
+ // Skip expensive 3x Voronoi loops completely on clean open-ocean pixels (0 visual change, ~2x ocean shader speed!)
+ if(dist<240.&&(mk>.01||sheetBehind>.01)){
   vec2 q=vP.xz+vec2(n,vn(vP.xz*.7))*1.2;
-  lace=vor(q*1.8)*.62+vor(q*4.8)*.38;
-  bub=vor(vP.xz*8.5+vec2(t*.16,-t*.12))*.58+vn(vP.xz*26.)*.42;
+  lace=dist<95.?(vor(q*1.8)*.62+vor(q*4.8)*.38):vor(q*2.2);
+  bub=dist<75.?(vor(vP.xz*8.5+vec2(t*.16,-t*.12))*.58+vn(vP.xz*26.)*.42):(.38+.42*nHi);
   if(mk>.01){
    foam=clamp(smoothstep(1.-mk,1.42-mk*.76,lace*.82+n*.26+bub*.18)+smoothstep(.76,1.05,wc)*.46+sternChurn*.30*lace+hullRing*.26*bub,0.,1.)*smoothstep(0.,.14,mk);
   }

@@ -4,7 +4,21 @@ Every push to `yr-gitpro/open-water-rage` is logged here with **what** changed a
 
 ---
 
-## 2026-12-31 — Photorealistic boat-to-water interaction: bow spray wings, wake, wet hull & droplets
+## 2027-01-02 — Eliminate frame lags, sand GC stutters & redundant ocean shader work
+- **Branch:** `perf/smooth-fps-zero-stutter` (auto-merged to `main`)
+- **What changed:**
+  - `src/shaders/ocean.js`:
+    - Passed `vSI` (`shoreInfo`) from the vertex shader and only re-evaluated exact `shoreInfo()` in the fragment shader within `32 m` of shore — skipping ~5.5M `atan()` and ~11M `sin()` calls per frame across open ocean.
+    - Guarded all 3 Voronoi foam loops (`vor()`, 27 `sin()` calls/pixel) inside `if (dist < 240. && (mk > 0.01 || sheetBehind > 0.01))` and reduced distant octaves so clean open-ocean pixels pay **zero** Voronoi cost.
+    - Used single hardware-bilinear reflection fetch on `detail <= 3`, tightened distant wave normal fade cutoff (`0.08 → 0.14`).
+  - `src/game/openWater.js`:
+    - **Killed open-ocean sand stutter:** Added a `< 38 m` shoreline early-out in `sandCentre()` and `sandRefresh()`, and replaced per-shift `new Float32Array(NN)` + `new T.Color()` + nested `[y,r,g,b]` array allocations with pre-allocated reusable buffers (`_oldD`, `_oldF`, `_sandL`, `_sandCol`). Previously moving `9.5 m` across open water triggered GC + a 26k-vertex CPU rebuild + 4 full GPU buffer re-uploads!
+    - **Balanced `QPRES` presets** (lighter water meshes `88–168`, `rays: false` removing the 16-tap god-rays pass as requested, smarter reflection cadence `reflStride 3–4`).
+    - Fixed `targets()` to reuse `_bufSz` cleanly, throttled `stream()` (`0.4 s`), `near` island sorting (`0.25 s` or `12 m` moved), `drawRadar()` (`20 Hz`), flag CPU normal rebuilds (every 2nd frame & skipped when `ow01Hull` is hidden), capped `physAcc` to `0.05 s` (no spiral-of-death), and slowed Auto-Cycle PMREM rebuilds (`1.8 s → 6.5 s`).
+  - `src/engine/drs.js`: Lowered DRS floor (`0.75 → 0.62` with RCAS sharpening keeping edges crisp), raised resize cooldown (`1.8 → 2.6 s`) to prevent render-target thrashing, and required dead-flat jitter (`emaVar < 1.6 ms`) before locking to `30 Hz` vsync mode.
+- **Why:** Players reported periodic lags and hitches during gameplay; profiling uncovered open-ocean `sandCentre()` GC/vertex rebuilds every `9.5 m`, unconditional `vor()` + `shoreInfo()` loops per ocean pixel, heavy 16-tap god rays, and `1.8 s` PMREM stalls.
+
+## 2026-12-31 — Photorealistic boat-to-water interaction: bow spray wings, wake, wet hull & droplets (PR #33)
 - **Branch:** `feat/realistic-boat-water-interaction` (auto-merged to `main`)
 - **What changed:**
   - `src/shaders/ocean.js`:

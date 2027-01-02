@@ -6,6 +6,7 @@
  */
 export function createDRS({ onScaleChange }) {
   let emaMs = 16.6;
+  let emaVar = 0;
   let scale = 1.0;
   let appliedScale = 1.0;
   let cooldown = 2.0;
@@ -39,7 +40,7 @@ export function createDRS({ onScaleChange }) {
       reflStride = 1;
       vsync30Locked = false;
       prevMsBeforeDrop = 0;
-      cooldown = 1.8;
+      cooldown = 2.0;
     },
 
     shouldRenderReflection(presetStride) {
@@ -51,7 +52,8 @@ export function createDRS({ onScaleChange }) {
 
     tick(rawDt) {
       const ms = Math.min(100, Math.max(4, rawDt * 1000));
-      emaMs += (ms - emaMs) * 0.08;
+      emaMs += (ms - emaMs) * 0.10;
+      emaVar += (Math.abs(ms - emaMs) - emaVar) * 0.08;
       fps = 1000 / Math.max(4, emaMs);
 
       if (!enabled) return;
@@ -60,15 +62,15 @@ export function createDRS({ onScaleChange }) {
         return;
       }
 
-      // Check if our previous resolution drop failed to improve FPS (30Hz battery/vsync cap!)
+      // Only treat 30-36ms as a hardware vsync cap when frame times are genuinely dead-flat (< 1.6 ms jitter!)
       if (prevMsBeforeDrop > 0 && appliedScale < 0.99) {
-        const improved = prevMsBeforeDrop - emaMs > 2.5;
+        const improved = prevMsBeforeDrop - emaMs > 2.2;
         prevMsBeforeDrop = 0;
-        if (!improved && emaMs > 30.0 && emaMs < 36.5) {
+        if (!improved && emaMs > 30.5 && emaMs < 36.2 && emaVar < 1.6) {
           vsync30Locked = true;
           scale = appliedScale = 1.0;
           onScaleChange(1.0);
-          cooldown = 4.0;
+          cooldown = 4.5;
           return;
         }
       }
@@ -78,42 +80,43 @@ export function createDRS({ onScaleChange }) {
           vsync30Locked = false;
         } else if (emaMs > 42.0 && reflStride !== 0) {
           reflStride = 0;
-          cooldown = 2.0;
+          cooldown = 2.4;
         }
         return;
       }
 
-      // Shed reflection passes BEFORE ever touching sharpness
-      if (emaMs > 20.5) {
+      // Shed reflection passes first, then smoothly scale down to 62% floor (RCAS keeps edges sharp!)
+      if (emaMs > 20.0) {
+        const fastDrop = emaMs > 32.0;
         if (reflStride < 2) {
           reflStride = 2;
-          cooldown = 1.4;
-        } else if (emaMs > 25.0 && reflStride !== 0) {
+          cooldown = fastDrop ? 0.8 : 1.5;
+        } else if (emaMs > 23.5 && reflStride !== 0) {
           reflStride = 0;
-          cooldown = 1.6;
-        } else if (scale > 0.76) {
+          cooldown = fastDrop ? 0.9 : 1.6;
+        } else if (scale > 0.63) {
           prevMsBeforeDrop = emaMs;
-          scale = Math.max(0.75, +(scale - 0.08).toFixed(2));
-          if (Math.abs(scale - appliedScale) >= 0.05) {
+          scale = Math.max(0.62, +(scale - (fastDrop ? 0.14 : 0.10)).toFixed(2));
+          if (Math.abs(scale - appliedScale) >= 0.08) {
             appliedScale = scale;
             onScaleChange(appliedScale);
-            cooldown = 1.8;
+            cooldown = fastDrop ? 1.2 : 2.4;
           }
         }
-      } else if (emaMs < 14.5) {
+      } else if (emaMs < 13.5) {
         if (scale < 0.99) {
           scale = Math.min(1.0, +(scale + 0.08).toFixed(2));
-          if (Math.abs(scale - appliedScale) >= 0.05 || scale === 1.0) {
+          if (Math.abs(scale - appliedScale) >= 0.08 || scale === 1.0) {
             appliedScale = scale;
             onScaleChange(appliedScale);
-            cooldown = 1.8;
+            cooldown = 2.8;
           }
         } else if (reflStride === 0) {
           reflStride = 2;
-          cooldown = 2.5;
-        } else if (reflStride === 2 && emaMs < 12.2) {
+          cooldown = 3.0;
+        } else if (reflStride === 2 && emaMs < 11.8) {
           reflStride = 1;
-          cooldown = 2.5;
+          cooldown = 3.0;
         }
       }
     },
